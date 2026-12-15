@@ -10,7 +10,7 @@
 
 /* Subir esto y VERSION en sw.js juntos en cada cambio. Se ve abajo de la
    pantalla principal, para saber de un vistazo qué versión tiene el teléfono. */
-var VERSION = 'v19';
+var VERSION = 'v20';
 
 var ENTRADA_CAMPO = 'Entrada al campo';
 var SALIDA_CAMPO = 'Salida del campo';
@@ -987,7 +987,7 @@ PANTALLAS.form = function (datos) {
       var cabezas = elegidos.reduce(function (a, m) { return a + m.cabezas; }, 0);
       cuerpo.push(boton(elegidos.length === 1
         ? 'SEGUIR' : 'SEGUIR con ' + elegidos.length + ' lotes (' + cabezas + ')',
-        function () { seguirConLotes(elegidos); }, 'ancho'));
+        function () { seguirConLotes(elegidos); }, 'ancho pegado-abajo'));
     }
     if (paso.aMano) {
       // Si lo que pesó o curó no está anotado (vino a la manga de otro lado,

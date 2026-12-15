@@ -327,7 +327,7 @@ textarea, input[type="text"], input[type="date"] {
   position: relative;
   /* El plano va de pie: alto el que entre en la pantalla, y el ancho sale
      del plano mismo. Así se ve lo más grande posible. */
-  height: min(66vh, 900px);
+  height: min(68vh, 1000px);
   max-width: 100%;
   margin: 0 auto;
   aspect-ratio: 470 / 1235;
@@ -447,4 +447,12 @@ button.opcion-grande small {
   font-weight: 600;
   opacity: 0.85;
   margin-top: 4px;
+}
+
+/* El SEGUIR de los lotes queda siempre a la vista: con muchos lotes, abajo
+   de la lista se pierde de pantalla. */
+button.pegado-abajo {
+  position: sticky;
+  bottom: 10px;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.28);
 }
