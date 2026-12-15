@@ -252,6 +252,11 @@ async function principal() {
     const frase = await pagina.evaluate(() => document.body.innerText);
     ok(frase.indexOf('Pasan 10') >= 0 && frase.indexOf(DUENO) >= 0,
       'y lo dice en castellano', frase.split('\n').find(l => /Pasan/.test(l)));
+    const chips = await pagina.evaluate(() =>
+      [...document.querySelectorAll('.chips button')].map(b => b.textContent.trim()));
+    ok(chips.some(c => c === CAT_A + ' de ' + DUENO),
+      'y se puede volver a cambiar de lote desde la confirmación',
+      chips.join(' | '));
     await tocar(pagina, 'GUARDAR', 'exacto');
     await pagina.waitForFunction(() => /Cómo quedó/.test(document.body.textContent),
       { timeout: 20000 });

@@ -10,7 +10,7 @@
 
 /* Subir esto y VERSION en sw.js juntos en cada cambio. Se ve abajo de la
    pantalla principal, para saber de un vistazo qué versión tiene el teléfono. */
-var VERSION = 'v15';
+var VERSION = 'v16';
 
 var ENTRADA_CAMPO = 'Entrada al campo';
 var SALIDA_CAMPO = 'Salida del campo';
@@ -923,6 +923,9 @@ PANTALLAS.form = function (datos) {
         valores.categoria = l.categoria;
         valores.dueno = l.dueno;
         valores._tope = l.cabezas;
+        // Para que quede el chip arriba de la confirmación y pueda volver a
+        // cambiar de lote sin rehacer todo.
+        valores[paso.campo] = l.categoria + ' de ' + l.dueno;
         if (paso.conPotrero) {
           valores[paso.conPotrero] = l.potrero;
           recordarPotrero(l.potrero);
