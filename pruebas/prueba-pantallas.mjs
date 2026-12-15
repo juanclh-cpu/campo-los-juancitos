@@ -160,6 +160,25 @@ async function principal() {
     await foto(pagina, '02-inicio');
     ok(true, 'la pantalla principal abre con los 6 botones');
 
+    // La base del celular tarda un instante en abrirse, y mientras tanto la
+    // app puede querer mandar la cola (al volver a la pantalla, por ejemplo).
+    // Eso no la tiene que trabar.
+    const sinBase = await pagina.evaluate(async () => {
+      const guardada = BD;
+      BD = null;
+      try {
+        await sincronizar(true);
+        await contarCola();
+        return 'no se traba';
+      } catch (e) {
+        return 'se traba: ' + e.message;
+      } finally {
+        BD = guardada;
+      }
+    });
+    ok(sinBase === 'no se traba',
+      'si la base del celular todavía no abrió, la app sigue andando', sinBase);
+
     console.log('\n1. Lluvia');
     await tocar(pagina, 'Lluvia');
     await teclear(pagina, '25');

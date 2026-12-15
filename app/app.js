@@ -10,7 +10,7 @@
 
 /* Subir esto y VERSION en sw.js juntos en cada cambio. Se ve abajo de la
    pantalla principal, para saber de un vistazo qué versión tiene el teléfono. */
-var VERSION = 'v13';
+var VERSION = 'v14';
 
 var ENTRADA_CAMPO = 'Entrada al campo';
 var SALIDA_CAMPO = 'Salida del campo';
@@ -160,7 +160,14 @@ function recordarPotrero(id) {
 
 var BD = null;
 
+/**
+ * La base del celular, donde esperan los registros hasta que haya señal.
+ * Se puede llamar las veces que haga falta: si ya está abierta, contesta al
+ * toque. Si la primera vez falla (el navegador todavía no la dejó abrir),
+ * se vuelve a intentar antes de guardar, en vez de perder el registro.
+ */
 function abrirBD() {
+  if (BD) return Promise.resolve(BD);
   return new Promise(function (listo, falla) {
     var p = indexedDB.open('campo', 1);
     p.onupgradeneeded = function (e) {
@@ -252,6 +259,7 @@ var ESTADO_STOCK_POR_ID = {};
 var TEMPORIZADOR = null;
 
 async function contarCola() {
+  if (!BD) { ESTADO.pendientes = 0; return; }
   var cola = await leerCola();
   ESTADO.pendientes = cola.filter(function (c) { return !c.error; }).length;
   ESTADO.problemas = cola.filter(function (c) { return !!c.error; }).length;
@@ -260,6 +268,7 @@ async function contarCola() {
 
 /** Pone un registro en la cola y dispara el envío. */
 async function encolarGuardar(registro, sinMandar) {
+  if (!BD) await abrirBD();
   registro.cargado_en = registro.cargado_en || ahoraISO();
   registro.persona = registro.persona || CFG.persona;
   registro.dispositivo = CFG.dispositivo;
@@ -296,6 +305,9 @@ async function encolarBorrar(tipo, idRegistro) {
  * el script contesta "repetido" y lo sacamos igual: reenviar no duplica.
  */
 async function sincronizar(forzar) {
+  // Puede llamarse antes de que termine de abrirse la base del celular (al
+  // volver a la app, por ejemplo). Sin base no hay cola que mandar.
+  if (!BD) return;
   if (ESTADO.enviando) return;
   if (!CFG.api || !CFG.token) return;
   if (!navigator.onLine && !forzar) { pintarEstado(); return; }
@@ -3187,7 +3199,8 @@ async function arrancarDatos() {
       }
     }
   } catch (e) {}
-  await sincronizar();
+  // Que un problema mandando no deje la app a medio arrancar.
+  try { await sincronizar(); } catch (e) {}
   await refrescarMapa();
 }
 
@@ -3208,7 +3221,9 @@ async function arrancar() {
   try {
     await abrirBD();
     await limpiarEnviados();
-  } catch (e) {}
+  } catch (e) {
+    // Si no se pudo abrir, se reintenta sola al primer registro que se cargue.
+  }
 
   if ('serviceWorker' in navigator) {
     navigator.serviceWorker.register('sw.js').catch(function () {});
