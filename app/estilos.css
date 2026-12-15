@@ -417,3 +417,20 @@ details summary {
   padding: 12px 0;
   cursor: pointer;
 }
+
+/* Los tres botones de "¿qué pasó con la hacienda?": título y una línea
+   abajo que lo explica. */
+button.opcion-grande {
+  display: block;
+  text-align: left;
+  padding: 16px 18px;
+  min-height: 74px;
+}
+button.opcion-grande span { display: block; font-size: 24px; font-weight: 800; }
+button.opcion-grande small {
+  display: block;
+  font-size: 17px;
+  font-weight: 600;
+  opacity: 0.85;
+  margin-top: 4px;
+}

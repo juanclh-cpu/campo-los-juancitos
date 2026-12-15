@@ -10,7 +10,7 @@
 
 /* Subir esto y VERSION en sw.js juntos en cada cambio. Se ve abajo de la
    pantalla principal, para saber de un vistazo qué versión tiene el teléfono. */
-var VERSION = 'v14';
+var VERSION = 'v15';
 
 var ENTRADA_CAMPO = 'Entrada al campo';
 var SALIDA_CAMPO = 'Salida del campo';
@@ -741,6 +741,11 @@ function tecladoNumerico(opciones) {
   var valor = opciones.inicial !== undefined && opciones.inicial !== null
     ? String(opciones.inicial).replace('.', ',') : '';
   var cont = el('div');
+  // El aviso va arriba del todo: si fuera abajo del teclado, en el celular
+  // queda fuera de la pantalla y parece que el botón no anda.
+  var aviso = el('div', 'falta');
+  aviso.style.display = 'none';
+  cont.appendChild(aviso);
   var visor = el('div', 'visor vacio');
   cont.appendChild(visor);
 
@@ -782,10 +787,6 @@ function tecladoNumerico(opciones) {
 
   (opciones.extras || []).forEach(function (n) { if (n) cont.appendChild(n); });
 
-  var aviso = el('div', 'falta');
-  aviso.style.display = 'none';
-  cont.appendChild(aviso);
-
   cont.appendChild(boton(opciones.textoListo || 'LISTO', function () {
     if (valor === '' || valor === ',') return;
     var n = parseFloat(valor.replace(',', '.'));
@@ -795,6 +796,7 @@ function tecladoNumerico(opciones) {
         ? opciones.textoTope(opciones.tope)
         : 'Hay ' + opciones.tope + ', no ' + n + '.';
       aviso.style.display = '';
+      aviso.scrollIntoView({block: 'nearest'});
       return;
     }
     opciones.alListo(n);
@@ -1778,7 +1780,7 @@ PANTALLAS.queMovimiento = function () {
     ['Entró al campo', 'entrada', 'Llegó hacienda de afuera'],
     ['Se fue del campo', 'salida', 'Venta, devolución, faena']
   ].forEach(function (o) {
-    var b = boton('', function () { ir(o[1]); }, 'ancho');
+    var b = boton('', function () { ir(o[1]); }, 'ancho opcion-grande');
     b.appendChild(el('span', null, o[0]));
     b.appendChild(el('small', null, o[2]));
     cuerpo.push(b);

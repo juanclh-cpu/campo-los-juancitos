@@ -229,9 +229,18 @@ async function principal() {
     // El tope lo pone el lote: 40 de 30 no pasa.
     await teclear(pagina, '40');
     await tocar(pagina, 'LISTO', 'exacto');
-    const tope = await pagina.evaluate(() => document.body.innerText);
-    ok(/Ahí hay 30/.test(tope), 'no deja sacar más de las que hay',
-      tope.replace(/\n+/g, ' | ').slice(0, 80));
+    const tope = await pagina.evaluate(() => {
+      const a = [...document.querySelectorAll('.falta')]
+        .find(e => /Ahí hay/.test(e.textContent));
+      if (!a) return 'no avisa nada';
+      // Tiene que verse sin tener que bajar: si queda abajo del teclado, en
+      // el celular parece que el botón no anda.
+      const y = a.getBoundingClientRect().top;
+      return a.textContent.trim() +
+        (y < window.innerHeight ? ' (se ve)' : ' (queda fuera de la pantalla)');
+    });
+    ok(/Ahí hay 30/.test(tope) && /se ve/.test(tope),
+      'no deja sacar más de las que hay, y el aviso se ve', tope);
     await pagina.evaluate(() => {
       [...document.querySelectorAll('button')].filter(b => b.textContent.trim() === '←')
         .forEach(b => { b.click(); b.click(); });
