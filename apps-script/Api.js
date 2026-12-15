@@ -188,7 +188,7 @@ function seParecen_(a, b) {
  * parece a uno que ya existe, lo devuelve para preguntar "¿es este?" y no
  * terminar con el mismo cliente escrito de tres formas.
  */
-function nuevoDueno_(nombre, persona, confirmado) {
+function nuevoDueno_(nombre, persona, confirmado, alias) {
   var limpio = texto_(nombre).replace(/\s+/g, ' ');
   if (limpio.length < 3) {
     return {ok: false, error: 'El nombre es muy corto', codigo: 'nombre'};
@@ -223,6 +223,7 @@ function nuevoDueno_(nombre, persona, confirmado) {
     if (col === 'orden') return orden + 1;
     if (col === 'activo') return 'sí';
     if (col === 'tipo') return 'cliente';
+    if (col === 'alias') return texto_(alias);
     if (col === 'creado_en') return ahoraISO_();
     if (col === 'creado_por') return texto_(persona);
     if (col === 'origen_carga') return 'App';
@@ -293,7 +294,7 @@ function doPost(e) {
       respuesta = editarRegistro_(texto_(cuerpo.hoja), texto_(cuerpo.id), cuerpo.campos || {});
     } else if (accion === 'nuevo_dueno') {
       respuesta = nuevoDueno_(texto_(cuerpo.nombre), texto_(cuerpo.persona),
-        cuerpo.confirmado === true);
+        cuerpo.confirmado === true, texto_(cuerpo.alias));
     } else {
       return error_('Acción desconocida: ' + accion, 'accion');
     }

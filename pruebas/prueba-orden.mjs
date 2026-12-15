@@ -1116,7 +1116,7 @@ titulo('33. Dueño nuevo desde la app');
     'si ya estaba, no lo duplica', ya.dueno);
 
   const nuevo = post({ accion: 'nuevo_dueno', nombre: 'Pepe Naveira',
-    persona: 'Nahuel' });
+    persona: 'Nahuel', alias: 'Pepe naveira, Naveyra' });
   ok(nuevo.ok && nuevo.dueno === 'Pepe Naveira', 'da de alta al que no estaba',
     nuevo.error || nuevo.dueno);
   const alta = ctx.leerHoja_('Dueños').find(f => String(f.dueno) === 'Pepe Naveira');
@@ -1125,6 +1125,19 @@ titulo('33. Dueño nuevo desde la app');
     'con fecha, quién lo cargó y de dónde salió',
     alta ? String(alta.creado_en) + ' / ' + String(alta.creado_por) : 'no está');
   ok(campo.mails.some(m => /dueño nuevo/i.test(m.asunto)), 'y avisa por mail');
+  ok(alta && String(alta.alias) === 'Pepe naveira, Naveyra',
+    'con los otros nombres con los que aparece', alta ? String(alta.alias) : '');
+  const conAlias = post({ accion: 'guardar', registros: [
+    { id: 'alias-1', hoja: 'Recuentos', fecha: '2026-11-01',
+      cargado_en: campo.ahora(), potrero: campo.P1, categoria: campo.C1,
+      dueno: 'Naveyra', cabezas: 7 }
+  ] });
+  ok(conAlias.resultados[0].estado === 'guardado',
+    'y un registro a nombre de "Naveyra" entra', conAlias.resultados[0].mensaje);
+  const filaAlias = ctx.leerHoja_('Recuentos').find(f => String(f.id) === 'alias-1');
+  ok(filaAlias && String(filaAlias.dueno) === 'Pepe Naveira',
+    'guardado con el nombre que vale',
+    filaAlias ? String(filaAlias.dueno) : 'no está');
 
   const parecido = post({ accion: 'nuevo_dueno', nombre: 'Pepe Naveyra',
     persona: 'Nahuel' });
