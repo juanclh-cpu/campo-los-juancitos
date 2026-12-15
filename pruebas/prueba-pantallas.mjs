@@ -265,11 +265,15 @@ async function principal() {
     });
     await teclear(pagina, '10');
     await tocar(pagina, 'LISTO', 'exacto');
+    // La manga es opcional y se marca antes de tocar el potrero de destino.
+    await tocar(pagina, 'Pasaron por la manga');
     await tocar(pagina, P2, 'potrero');
     await foto(pagina, '09-confirmar-mover');
     const frase = await pagina.evaluate(() => document.body.innerText);
     ok(frase.indexOf('Pasan 10') >= 0 && frase.indexOf(DUENO) >= 0,
       'y lo dice en castellano', frase.split('\n').find(l => /Pasan/.test(l)));
+    ok(/por la manga/.test(frase), 'y que pasaron por la manga, si lo marcó',
+      frase.split('\n').find(l => /Pasan/.test(l)));
     const chips = await pagina.evaluate(() =>
       [...document.querySelectorAll('.chips button')].map(b => b.textContent.trim()));
     ok(chips.some(c => c === CAT_A + ' de ' + DUENO),
@@ -354,6 +358,8 @@ async function principal() {
       Number(mov.cabezas) === 10 && mov.motivo === 'Rotación',
       'el movimiento quedó bien',
       mov.cabezas + ' ' + mov.potrero_origen + '→' + mov.potrero_destino);
+    ok(String(mov.paso_por_manga) === 'sí',
+      'y la manga quedó anotada en su columna', String(mov.paso_por_manga));
 
     const pes = fila(planilla, 'Pesadas');
     ok(pes.potrero === P3 && Number(pes.kg_totales) === 4000 &&

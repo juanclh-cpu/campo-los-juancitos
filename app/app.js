@@ -10,7 +10,7 @@
 
 /* Subir esto y VERSION en sw.js juntos en cada cambio. Se ve abajo de la
    pantalla principal, para saber de un vistazo qué versión tiene el teléfono. */
-var VERSION = 'v20';
+var VERSION = 'v21';
 
 var ENTRADA_CAMPO = 'Entrada al campo';
 var SALIDA_CAMPO = 'Salida del campo';
@@ -911,6 +911,14 @@ PANTALLAS.form = function (datos) {
       pieMarcados: paso.pieMarcados,
       modo: paso.modo
     }));
+    // Marca opcional: se deja apretada antes de tocar el potrero.
+    if (paso.marca) {
+      var puesta = !!valores[paso.marca.campo];
+      cuerpo.push(boton((puesta ? '✓ ' : '') + paso.marca.texto, function () {
+        valores[paso.marca.campo] = !puesta;
+        reemplazar('form', {def: def, valores: valores, paso: i});
+      }, puesta ? 'elegido' : 'secundario'));
+    }
 
   } else if (paso.tipo === 'lote') {
     // Qué hacienda, de lo que hay anotado: nada de escribir el dueño.
@@ -1655,6 +1663,7 @@ function defRotar() {
         pregunta: '¿A qué potrero las llevaste?', excluir: 'potrero_origen',
         marcados: function (v) { return [v.potrero_origen]; },
         pieMarcados: 'El potrero marcado es de donde salen.',
+        marca: {campo: 'paso_por_manga', texto: 'Pasaron por la manga'},
         chip: function (v) { return 'al ' + v; }}
     ],
     advertencia: function (v) {
@@ -1668,7 +1677,7 @@ function defRotar() {
         ? v.cabezas + ' cabezas en ' + lotes.length + ' lotes'
         : cabezasEnPalabras(v) + ' de ' + v.dueno;
       return 'Pasan ' + que + ' del ' + v.potrero_origen + ' al ' +
-        v.potrero_destino;
+        v.potrero_destino + (v.paso_por_manga ? ', por la manga' : '');
     },
     detalle: function (v) {
       var lotes = v._lotes || [];
@@ -1729,6 +1738,7 @@ function defEntrada() {
         unidad: 'cabezas', chip: function (v) { return v + ' cabezas'; }},
       {campo: 'potrero_destino', tipo: 'potreroMapa',
         pregunta: '¿A qué potrero las largaste?',
+        marca: {campo: 'paso_por_manga', texto: 'Pasaron por la manga'},
         chip: function (v) { return 'al ' + v; }}
     ],
     advertencia: function (v) {
@@ -1738,7 +1748,7 @@ function defEntrada() {
     },
     frase: function (v) {
       return 'Entran ' + cabezasEnPalabras(v) + ' de ' + v.dueno + ' al ' +
-        v.potrero_destino;
+        v.potrero_destino + (v.paso_por_manga ? ', por la manga' : '');
     },
     validar: function (v) {
       if (!v.dueno) return 'Falta decir de quién son.';
