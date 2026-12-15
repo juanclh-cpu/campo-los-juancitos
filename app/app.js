@@ -10,7 +10,7 @@
 
 /* Subir esto y VERSION en sw.js juntos en cada cambio. Se ve abajo de la
    pantalla principal, para saber de un vistazo qué versión tiene el teléfono. */
-var VERSION = 'v17';
+var VERSION = 'v18';
 
 var ENTRADA_CAMPO = 'Entrada al campo';
 var SALIDA_CAMPO = 'Salida del campo';
@@ -2234,7 +2234,7 @@ PANTALLAS.contarLotes = function (datos) {
     span.appendChild(el('small', null, l.contadas === null
       ? (l.anotadas === null ? 'tocá para contarlas'
         : 'anotadas ' + l.anotadas + ' · tocá para contarlas')
-      : (l.anotadas === null ? 'no estaban anotadas'
+      : (l.anotadas === null ? 'no figuraba en la planilla'
         : (l.contadas === l.anotadas ? 'igual que lo anotado'
           : 'estaban anotadas ' + l.anotadas))));
     b.appendChild(span);
