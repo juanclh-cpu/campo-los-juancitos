@@ -10,7 +10,7 @@
 
 /* Subir esto y VERSION en sw.js juntos en cada cambio. Se ve abajo de la
    pantalla principal, para saber de un vistazo qué versión tiene el teléfono. */
-var VERSION = 'v12';
+var VERSION = 'v13';
 
 var ENTRADA_CAMPO = 'Entrada al campo';
 var SALIDA_CAMPO = 'Salida del campo';
@@ -35,6 +35,18 @@ function hoyISO() {
 function ahoraISO() {
   var d = new Date();
   return hoyISO() + 'T' + ('0' + d.getHours()).slice(-2) + ':' +
+    ('0' + d.getMinutes()).slice(-2) + ':' + ('0' + d.getSeconds()).slice(-2);
+}
+
+/**
+ * La hora de hace unos segundos. Sirve cuando se guardan varios registros de
+ * una vez y el orden importa: la corrección de carga tiene que haber pasado
+ * antes del movimiento que la usa.
+ */
+function ahoraISOMenos(segundos) {
+  var d = new Date(new Date().getTime() - (segundos || 0) * 1000);
+  return d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' +
+    ('0' + d.getDate()).slice(-2) + 'T' + ('0' + d.getHours()).slice(-2) + ':' +
     ('0' + d.getMinutes()).slice(-2) + ':' + ('0' + d.getSeconds()).slice(-2);
 }
 
@@ -553,7 +565,7 @@ PANTALLAS.nombre = function (datos) {
 
 var BOTONES_INICIO = [
   {ico: '🌧️', texto: 'Lluvia', pantalla: 'lluvia'},
-  {ico: '🐄', texto: 'Mover', pantalla: 'mover'},
+  {ico: '🐄', texto: 'Mover', pantalla: 'queMovimiento'},
   {ico: '🔢', texto: 'Contar', pantalla: 'contar'},
   {ico: '⚖️', texto: 'Pesada', pantalla: 'pesada'},
   {ico: '🩺', texto: 'Manejo', pantalla: 'sanidad'},
@@ -758,9 +770,22 @@ function tecladoNumerico(opciones) {
 
   (opciones.extras || []).forEach(function (n) { if (n) cont.appendChild(n); });
 
+  var aviso = el('div', 'falta');
+  aviso.style.display = 'none';
+  cont.appendChild(aviso);
+
   cont.appendChild(boton(opciones.textoListo || 'LISTO', function () {
     if (valor === '' || valor === ',') return;
-    opciones.alListo(parseFloat(valor.replace(',', '.')));
+    var n = parseFloat(valor.replace(',', '.'));
+    // No se pueden sacar más de las que hay: el tope lo pone el lote.
+    if (opciones.tope && n > opciones.tope) {
+      aviso.textContent = opciones.textoTope
+        ? opciones.textoTope(opciones.tope)
+        : 'Hay ' + opciones.tope + ', no ' + n + '.';
+      aviso.style.display = '';
+      return;
+    }
+    opciones.alListo(n);
   }, 'ancho'));
   return cont;
 }
@@ -863,7 +888,61 @@ PANTALLAS.form = function (datos) {
     ir('form', {def: def, valores: valores, paso: i + 1});
   }
 
-  if (paso.tipo === 'potrero') {
+  if (paso.tipo === 'potreroMapa') {
+    cuerpo.push(selectorEnMapa({
+      alElegir: seguir,
+      excluir: paso.excluir ? valores[paso.excluir] : null,
+      marcados: paso.marcados ? paso.marcados(valores) : null,
+      pieMarcados: paso.pieMarcados,
+      modo: paso.modo
+    }));
+
+  } else if (paso.tipo === 'lote') {
+    // Qué hacienda, de lo que hay anotado: nada de escribir el dueño.
+    var lotes = paso.lotes(valores);
+    if (!lotes.length) {
+      cuerpo.push(el('p', 'vacio-aviso', paso.vacio ||
+        'Acá no hay hacienda anotada. Contá el potrero primero.'));
+    }
+    lotes.forEach(function (l) {
+      var b = boton('', function () {
+        valores.categoria = l.categoria;
+        valores.dueno = l.dueno;
+        valores._tope = l.cabezas;
+        if (paso.conPotrero) {
+          valores[paso.conPotrero] = l.potrero;
+          recordarPotrero(l.potrero);
+        }
+        ir('form', {def: def, valores: valores, paso: i + 1});
+      }, 'lote-boton');
+      b.appendChild(el('span', null, l.categoria + ' · ' + l.dueno +
+        (paso.conPotrero ? ' · ' + l.potrero : '')));
+      b.appendChild(el('b', null, String(l.cabezas)));
+      if (valores.categoria === l.categoria && valores.dueno === l.dueno) {
+        b.className = 'lote-boton elegido';
+      }
+      cuerpo.push(b);
+    });
+    var cuando = cuandoBajeElStock();
+    if (cuando && !navigator.onLine) {
+      cuerpo.push(el('div', 'estado espera', 'Esto es lo que había el ' +
+        fechaEnPalabras(cuando.slice(0, 10), true) + ' a las ' +
+        cuando.slice(11, 16)));
+    }
+
+  } else if (paso.tipo === 'dueno') {
+    var cont = el('div', 'opciones una');
+    (paso.duenos ? paso.duenos(valores) : catDuenos()).forEach(function (o) {
+      var b = boton(textoOpcion(o), function () { seguir(valorOpcion(o)); });
+      if (valores[paso.campo] === valorOpcion(o)) b.className = 'elegido';
+      cont.appendChild(b);
+    });
+    cuerpo.push(cont);
+    cuerpo.push(boton('Dueño nuevo', function () {
+      ir('duenoNuevo', {def: def, valores: valores, paso: i, campo: paso.campo});
+    }, 'secundario'));
+
+  } else if (paso.tipo === 'potrero') {
     grillaPotreros({
       alElegir: seguir,
       elegido: valores[paso.campo],
@@ -885,16 +964,17 @@ PANTALLAS.form = function (datos) {
       cont.appendChild(b);
     });
     cuerpo.push(cont);
-    if (paso.conOtro) {
-      cuerpo.push(boton('Otro (escribir el nombre)', function () {
-        ir('otroNombre', {def: def, valores: valores, paso: i, campo: paso.campo,
-          recordar: paso.recordar});
-      }, 'secundario'));
-    }
 
   } else if (paso.tipo === 'numero') {
+    if (paso.tope && valores._tope) {
+      cuerpo.push(boton('TODAS (' + valores._tope + ')', function () {
+        seguir(valores._tope);
+      }, 'ancho'));
+    }
     cuerpo.push(tecladoNumerico({
       unidad: paso.unidad,
+      tope: paso.tope ? valores._tope : 0,
+      textoTope: paso.textoTope,
       decimales: !!paso.decimales,
       inicial: valores['_' + paso.campo] !== undefined
         ? valores['_' + paso.campo] : valores[paso.campo],
@@ -906,22 +986,128 @@ PANTALLAS.form = function (datos) {
   return marco(def.titulo, cuerpo);
 };
 
-/** Dueño que no está en la lista: se escribe el nombre. */
-PANTALLAS.otroNombre = function (datos) {
-  var cuerpo = [el('p', 'pregunta', '¿De quién es?')];
+/**
+ * Elegir un potrero tocándolo en el plano, que es como lo piensa Nahuel.
+ * Abajo queda la lista de siempre, por si el plano no bajó o prefiere buscar
+ * por nombre.
+ */
+function selectorEnMapa(opciones) {
+  var cont = el('div');
+  var cache = leerCache('mapa');
+
+  function elegir(id) {
+    if (opciones.excluir === id) return;
+    if (esInstalacion(id)) return;
+    opciones.alElegir(id);
+  }
+
+  function pintar() {
+    cont.innerHTML = '';
+    var d = cache ? cache.datos : null;
+    if (d && GEO) {
+      var ix = armarIndice(d);
+      cont.appendChild(dibujarMapa(d, ix, opciones.modo || 'descanso', elegir));
+      (opciones.marcados || []).forEach(function (id) {
+        var poly = cont.querySelector('[data-potrero="' + id + '"]');
+        if (poly) {
+          poly.setAttribute('class', poly.getAttribute('class') + ' marcado');
+        }
+      });
+      if (opciones.marcados && opciones.marcados.length) {
+        cont.appendChild(el('p', 'pie', opciones.pieMarcados ||
+          ('Marcado: ' + opciones.marcados.join(', '))));
+      }
+      if (!navigator.onLine && cache.cuando) {
+        cont.appendChild(el('div', 'estado espera', 'Datos del ' +
+          fechaEnPalabras(cache.cuando.slice(0, 10), true) + ' ' +
+          cache.cuando.slice(11, 16)));
+      }
+    } else {
+      cont.appendChild(el('p', 'vacio-aviso',
+        'Todavía no bajé el plano. Elegilo de la lista.'));
+    }
+
+    var verLista = el('details');
+    var resumen = el('summary', null, 'Buscarlo en la lista');
+    verLista.appendChild(resumen);
+    grillaPotreros({
+      alElegir: elegir,
+      excluir: opciones.excluir || null,
+      entrada: opciones.entrada || null,
+      salida: opciones.salida || null
+    }).forEach(function (n) { verLista.appendChild(n); });
+    cont.appendChild(verLista);
+  }
+
+  pintar();
+  if (!GEO) cargarGeo().then(pintar);
+  return cont;
+}
+
+/**
+ * Dueño nuevo. Lo da de alta en la planilla (y le avisa a JC), pero antes la
+ * app mira si no es alguien que ya está escrito de otra forma: "Marcos" y
+ * "Marcos Verlotta" tienen que ser el mismo cliente, no dos.
+ */
+PANTALLAS.duenoNuevo = function (datos) {
+  var cuerpo = [el('p', 'pregunta', '¿Cómo se llama?')];
   var entrada = el('input');
   entrada.type = 'text';
-  entrada.placeholder = 'Nombre';
+  entrada.placeholder = 'Nombre y apellido';
+  entrada.value = datos.nombre || '';
   cuerpo.push(entrada);
-  cuerpo.push(boton('SEGUIR', function () {
-    var nombre = entrada.value.trim();
-    if (!nombre) return;
+
+  if (datos.error) cuerpo.push(el('div', 'falta', datos.error));
+
+  function seguirCon(nombre) {
     datos.valores[datos.campo] = nombre;
-    if (datos.recordar) { PREFS[datos.recordar] = nombre; guardarPrefs(); }
     PILA.pop();
     ir('form', {def: datos.def, valores: datos.valores, paso: datos.paso + 1});
+  }
+
+  // Si se parece a uno que ya está, se pregunta antes de crear otro.
+  if (datos.parecidos && datos.parecidos.length) {
+    cuerpo.push(el('div', 'aviso-agricola', '⚠️ ¿No será alguno de estos?'));
+    datos.parecidos.forEach(function (d) {
+      cuerpo.push(boton('Sí, es ' + d, function () { seguirCon(d); }, 'ancho'));
+    });
+    cuerpo.push(boton('No, es otro: dalo de alta', function () {
+      alta(datos.nombre, true);
+    }, 'secundario'));
+    return marco('Dueño nuevo', cuerpo);
+  }
+
+  function alta(nombre, confirmado) {
+    // Sin señal no se puede dar de alta: la planilla es la que manda la lista.
+    if (!navigator.onLine) {
+      return reemplazar('duenoNuevo', Object.assign({}, datos, {nombre: nombre,
+        error: 'Para dar de alta un dueño hace falta señal. Buscá un lugar ' +
+          'con señal, o cargalo después.'}));
+    }
+    reemplazar('duenoNuevo', Object.assign({}, datos,
+      {nombre: nombre, error: 'Dándolo de alta…'}));
+    apiPost({accion: 'nuevo_dueno', nombre: nombre, confirmado: !!confirmado})
+      .then(function (r) {
+        if (r.ok) return seguirCon(r.dueno);
+        if (r.codigo === 'parecido') {
+          return reemplazar('duenoNuevo', Object.assign({}, datos,
+            {nombre: nombre, parecidos: r.parecidos, error: null}));
+        }
+        reemplazar('duenoNuevo', Object.assign({}, datos,
+          {nombre: nombre, error: r.error || 'No se pudo dar de alta.'}));
+      })
+      .catch(function () {
+        reemplazar('duenoNuevo', Object.assign({}, datos,
+          {nombre: nombre, error: 'No pude hablar con la planilla.'}));
+      });
+  }
+
+  cuerpo.push(boton('SEGUIR', function () {
+    var nombre = entrada.value.trim();
+    if (nombre.length < 3) return;
+    alta(nombre, false);
   }, 'ancho'));
-  return marco('Dueño', cuerpo);
+  return marco('Dueño nuevo', cuerpo);
 };
 
 /** Última pantalla: lo dice en castellano y se guarda. */
@@ -995,6 +1181,10 @@ function confirmacion(def, valores) {
   var aviso = def.advertencia ? def.advertencia(valores) : '';
   if (aviso) cuerpo.push(el('div', 'aviso-agricola', '⚠️ ' + aviso));
 
+  (def.botones ? def.botones(valores, repintarme) : []).forEach(function (b) {
+    cuerpo.push(boton(b.texto, b.alApretar, b.clase || 'secundario'));
+  });
+
   cuerpo.push(boton('GUARDAR', function () {
     var falta = def.validar ? def.validar(valores) : '';
     if (falta) {
@@ -1034,14 +1224,22 @@ function mueveStock(registro) {
 }
 
 /** Pantalla verde y vuelta sola al inicio. */
-async function guardarRegistro(def, valores) {
-  var registro = {id: uuid(), hoja: def.tipo, fecha: valores.fecha, nota: valores.nota || ''};
-  delete valores._mm;
-  delete valores._avisoVisto;
+function armarRegistro(def, valores, extra) {
+  var registro = {id: uuid(), hoja: def.tipo, fecha: valores.fecha,
+    nota: valores.nota || ''};
   def.campos.forEach(function (c) {
     if (valores[c] !== undefined && valores[c] !== null) registro[c] = valores[c];
   });
   if (def.conFoto && valores.foto) registro.foto = valores.foto;
+  return Object.assign(registro, extra || {});
+}
+
+async function guardarRegistro(def, valores) {
+  delete valores._mm;
+  delete valores._avisoVisto;
+  var varios = def.registros ? def.registros(valores) : null;
+  if (varios) return guardarVarios(def, valores, varios);
+  var registro = armarRegistro(def, valores);
   if (def.alGuardar) def.alGuardar(valores);
 
   RAIZ.innerHTML = '';
@@ -1061,6 +1259,7 @@ async function guardarRegistro(def, valores) {
     } catch (e) {}
     var estado = ESTADO_STOCK_POR_ID[registro.id];
     delete ESTADO_STOCK_POR_ID[registro.id];
+    refrescarMapa();
     if (estado && estado.potreros && estado.potreros.length) {
       PILA = [{nombre: 'inicio', datos: {}}];
       ir('comoQuedo', {estado: estado});
@@ -1068,6 +1267,46 @@ async function guardarRegistro(def, valores) {
     }
   } else {
     await encolarGuardar(registro);
+  }
+  setTimeout(alInicio, 1300);
+}
+
+/**
+ * Varios registros de una sola vez: la salida de todos los animales de un
+ * cliente son tantos movimientos como potreros donde estaban. Van con el
+ * mismo grupo_id para que en la planilla se vea que fue un solo arreo.
+ */
+async function guardarVarios(def, valores, lista) {
+  var grupo = uuid();
+  var registros = lista.map(function (extra, i) {
+    // Un segundo de diferencia entre uno y otro, en el orden en que van: así
+    // la planilla los toma en ese orden y no en el que se le ocurra.
+    return armarRegistro(def, valores, Object.assign({grupo_id: grupo,
+      cargado_en: ahoraISOMenos(lista.length - 1 - i)}, extra));
+  });
+  if (def.alGuardar) def.alGuardar(valores);
+
+  RAIZ.innerHTML = '';
+  var tapa = el('div', 'listo');
+  tapa.appendChild(el('div', 'tic', '✓'));
+  tapa.appendChild(el('p', null, 'LISTO, GUARDADO'));
+  tapa.appendChild(el('small', null, registros.length + ' movimientos. ' +
+    (navigator.onLine ? 'Se están mandando a la planilla'
+      : 'Se mandan cuando haya señal')));
+  RAIZ.appendChild(tapa);
+
+  for (var i = 0; i < registros.length; i++) {
+    await encolarGuardar(registros[i], navigator.onLine);
+  }
+  if (navigator.onLine) {
+    try { await sincronizar(true); } catch (e) {}
+    var estado = ESTADO_STOCK_POR_ID[registros[registros.length - 1].id];
+    registros.forEach(function (r) { delete ESTADO_STOCK_POR_ID[r.id]; });
+    refrescarMapa();
+    if (estado && estado.potreros && estado.potreros.length) {
+      PILA = [{nombre: 'inicio', datos: {}}];
+      return ir('comoQuedo', {estado: estado});
+    }
   }
   setTimeout(alInicio, 1300);
 }
@@ -1124,6 +1363,75 @@ PANTALLAS.comoQuedo = function (datos) {
 function catCategorias() { return (CAT && CAT.categorias) ? CAT.categorias : []; }
 function catDuenos() { return (CAT && CAT.duenos) ? CAT.duenos : []; }
 
+// ---------------------------------------------------------------------------
+// La hacienda que hay hoy, para no tener que escribirla
+// ---------------------------------------------------------------------------
+
+/**
+ * Nahuel no elige de dónde sale la hacienda ni escribe el dueño: sale de lo
+ * que hay anotado. Todo esto lee el último mapa que bajó la app, que trae el
+ * stock entero y queda guardado para cuando no hay señal.
+ */
+function stockDeAhora() {
+  var c = leerCache('mapa');
+  var d = c && c.datos;
+  return (d && d.stock) ? d.stock : [];
+}
+
+function cuandoBajeElStock() {
+  var c = leerCache('mapa');
+  return c ? c.cuando : null;
+}
+
+/** Los lotes de un potrero: cada dueño con su categoría y sus cabezas. */
+function lotesEnPotrero(potrero) {
+  return stockDeAhora()
+    .filter(function (s) { return s.potrero === potrero && s.cabezas > 0; })
+    .sort(function (a, b) { return b.cabezas - a.cabezas; });
+}
+
+/** Los lotes de un dueño, en todo el campo. */
+function lotesDeDueno(dueno) {
+  return stockDeAhora()
+    .filter(function (s) { return s.dueno === dueno && s.cabezas > 0; })
+    .sort(function (a, b) { return b.cabezas - a.cabezas; });
+}
+
+/** Cuántas cabezas hay de esa categoría y ese dueño en ese potrero. */
+function cabezasDelLote(potrero, categoria, dueno) {
+  var n = 0;
+  stockDeAhora().forEach(function (s) {
+    if (s.potrero === potrero && s.categoria === categoria && s.dueno === dueno) {
+      n = s.cabezas;
+    }
+  });
+  return n;
+}
+
+/** Los dueños que hoy tienen hacienda en el campo, el que más primero. */
+function duenosConHacienda() {
+  var por = {}, orden = [];
+  stockDeAhora().forEach(function (s) {
+    if (s.cabezas <= 0) return;
+    if (por[s.dueno] === undefined) { por[s.dueno] = 0; orden.push(s.dueno); }
+    por[s.dueno] += s.cabezas;
+  });
+  return orden.sort(function (a, b) { return por[b] - por[a]; })
+    .map(function (d) { return {dueno: d, cabezas: por[d]}; });
+}
+
+/** La manga y los galpones no son potreros: no se les manda hacienda. */
+function esInstalacion(id) {
+  if (id === 'Corral/manga') return true;
+  var p = datosPotrero(id);
+  return !!(p && p.uso === 'Instalaciones');
+}
+
+/** "133 Vaquillona de Los Juanes", para los botones y las frases. */
+function loteEnPalabras(l) {
+  return l.cabezas + ' ' + pluralizar(l.categoria, l.cabezas) + ' de ' + l.dueno;
+}
+
 /** "Vaca" → "vacas", "Ternero macho" → "terneros machos", "Vaca CUT" → "vacas CUT". */
 function pluralizar(texto, cantidad) {
   if (cantidad === 1) return texto.toLowerCase();
@@ -1144,16 +1452,24 @@ var PASO_CATEGORIA = {
   campo: 'categoria', tipo: 'opciones', pregunta: '¿Qué son?',
   opciones: catCategorias
 };
+// El dueño sale siempre de la lista de la planilla: si se escribiera a mano,
+// el mismo cliente terminaría con dos libretas. Si no está, "Dueño nuevo" lo
+// da de alta y le avisa a JC.
 var PASO_DUENO = {
-  campo: 'dueno', tipo: 'opciones', pregunta: '¿De quién son?',
-  opciones: catDuenos, recordar: 'ultimoDueno', conOtro: true, columnas: 1
+  campo: 'dueno', tipo: 'dueno', pregunta: '¿De quién son?'
 };
 
+/**
+ * El movimiento "a mano", con todos los pasos. Ya no se entra por acá desde
+ * la pantalla principal: queda para repetir el último y para corregir uno
+ * que se cargó mal, que es donde hace falta tocar cualquier dato.
+ */
 function defMover() {
   return {
     tipo: 'Movimientos',
     titulo: 'Mover hacienda',
-    campos: ['potrero_origen', 'potrero_destino', 'categoria', 'dueno', 'cabezas', 'motivo'],
+    campos: ['potrero_origen', 'potrero_destino', 'categoria', 'dueno',
+      'cabezas', 'motivo', 'paso_por_manga', 'grupo_id'],
     pasos: [
       {campo: 'potrero_origen', tipo: 'potrero', pregunta: '¿De dónde salen?',
         entrada: true, chip: function (v) { return 'de ' + v; }},
@@ -1204,6 +1520,259 @@ function defMover() {
     }
   };
 }
+
+/**
+ * Cambiar de potrero. Arranca por el plano: Nahuel toca el potrero donde
+ * están, elige qué hacienda de la que hay anotada ahí y toca el potrero a
+ * donde la lleva. No escribe el dueño ni elige de una lista de nombres.
+ */
+function defRotar() {
+  return {
+    tipo: 'Movimientos',
+    titulo: 'Cambiar de potrero',
+    campos: ['potrero_origen', 'potrero_destino', 'categoria', 'dueno',
+      'cabezas', 'motivo', 'paso_por_manga'],
+    pasos: [
+      {campo: 'potrero_origen', tipo: 'potreroMapa',
+        pregunta: '¿En qué potrero están?',
+        chip: function (v) { return 'del ' + v; }},
+      {campo: '_lote', tipo: 'lote', pregunta: '¿Cuáles?',
+        lotes: function (v) { return lotesEnPotrero(v.potrero_origen); },
+        vacio: 'En ese potrero no hay hacienda anotada. Si hay, contalo primero.',
+        chip: function (v) { return v; }},
+      {campo: 'cabezas', tipo: 'numero', pregunta: '¿Cuántas pasaron?',
+        unidad: 'cabezas', tope: true,
+        textoTope: function (t) { return 'Ahí hay ' + t + ', no más.'; },
+        chip: function (v) { return v + ' cabezas'; }},
+      {campo: 'potrero_destino', tipo: 'potreroMapa',
+        pregunta: '¿A qué potrero las llevaste?', excluir: 'potrero_origen',
+        marcados: function (v) { return [v.potrero_origen]; },
+        pieMarcados: 'El potrero marcado es de donde salen.',
+        chip: function (v) { return 'al ' + v; }}
+    ],
+    inline: [{
+      campo: 'paso_por_manga', etiqueta: '¿Pasaron por la manga?',
+      opciones: [{texto: 'No', valor: false}, {texto: 'Sí', valor: true}],
+      defecto: false
+    }],
+    advertencia: function (v) {
+      var p = datosPotrero(v.potrero_destino);
+      if (p && p.uso === 'Agrícola') return 'Ese potrero es de agricultura. ¿Seguro?';
+      return '';
+    },
+    frase: function (v) {
+      return 'Pasan ' + cabezasEnPalabras(v) + ' de ' + v.dueno + ' del ' +
+        v.potrero_origen + ' al ' + v.potrero_destino +
+        (v.paso_por_manga ? ', por la manga' : '');
+    },
+    validar: function (v) {
+      if (!v.potrero_origen) return 'Falta decir en qué potrero estaban.';
+      if (!v.categoria || !v.dueno) return 'Falta decir cuáles.';
+      if (!v.cabezas) return 'Faltan las cabezas.';
+      if (!v.potrero_destino) return 'Falta decir a dónde las llevaste.';
+      return '';
+    },
+    registros: function (v) {
+      return [{motivo: 'Rotación'}];
+    },
+    alGuardar: function (v) {
+      PREFS.ultimoMovimiento = {
+        potrero_origen: v.potrero_origen, potrero_destino: v.potrero_destino,
+        categoria: v.categoria, dueno: v.dueno, cabezas: v.cabezas,
+        motivo: 'Rotación'
+      };
+      guardarPrefs();
+    }
+  };
+}
+
+/**
+ * Entró hacienda al campo. Acá sí hay que elegir el dueño de la lista,
+ * porque todavía no hay nada anotado; si no está, se da de alta.
+ */
+function defEntrada() {
+  return {
+    tipo: 'Movimientos',
+    titulo: 'Entró hacienda',
+    campos: ['potrero_origen', 'potrero_destino', 'categoria', 'dueno',
+      'cabezas', 'motivo', 'paso_por_manga'],
+    pasos: [
+      {campo: 'dueno', tipo: 'dueno', pregunta: '¿De quién son?',
+        chip: function (v) { return 'de ' + v; }},
+      Object.assign({}, PASO_CATEGORIA),
+      {campo: 'cabezas', tipo: 'numero', pregunta: '¿Cuántas entraron?',
+        unidad: 'cabezas', chip: function (v) { return v + ' cabezas'; }},
+      {campo: 'potrero_destino', tipo: 'potreroMapa',
+        pregunta: '¿A qué potrero las largaste?',
+        chip: function (v) { return 'al ' + v; }}
+    ],
+    advertencia: function (v) {
+      var p = datosPotrero(v.potrero_destino);
+      if (p && p.uso === 'Agrícola') return 'Ese potrero es de agricultura. ¿Seguro?';
+      return '';
+    },
+    frase: function (v) {
+      return 'Entran ' + cabezasEnPalabras(v) + ' de ' + v.dueno + ' al ' +
+        v.potrero_destino;
+    },
+    validar: function (v) {
+      if (!v.dueno) return 'Falta decir de quién son.';
+      if (!v.categoria) return 'Falta decir qué son.';
+      if (!v.cabezas) return 'Faltan las cabezas.';
+      if (!v.potrero_destino) return 'Falta decir a qué potrero las largaste.';
+      return '';
+    },
+    registros: function (v) {
+      return [{potrero_origen: ENTRADA_CAMPO, motivo: 'Entrada'}];
+    }
+  };
+}
+
+/**
+ * Se fue hacienda del campo. Nahuel elige el dueño y después "todos" o "una
+ * parte": de qué potrero salen lo pone la app, con lo que hay anotado, y él
+ * sólo confirma. Si no estaban ahí, lo arregla tocando el plano.
+ */
+function defSalida() {
+  var unaParte = function (v) { return v._alcance === 'Una parte'; };
+  return {
+    tipo: 'Movimientos',
+    titulo: 'Se fue hacienda',
+    campos: ['potrero_origen', 'potrero_destino', 'categoria', 'dueno',
+      'cabezas', 'motivo'],
+    pasos: [
+      {campo: 'dueno', tipo: 'dueno', pregunta: '¿De quién se van?',
+        duenos: function () {
+          return duenosConHacienda().map(function (d) {
+            return {texto: d.dueno + ' · ' + d.cabezas, valor: d.dueno};
+          });
+        },
+        chip: function (v) { return 'de ' + v; }},
+      {campo: '_alcance', tipo: 'opciones', columnas: 1,
+        pregunta: '¿Se van todos sus animales?',
+        opciones: function (v) {
+          var total = lotesDeDueno(v.dueno).reduce(function (a, l) {
+            return a + l.cabezas;
+          }, 0);
+          return [{texto: 'Todos: los ' + total, valor: 'Todos'},
+            {texto: 'Una parte', valor: 'Una parte'}];
+        },
+        chip: function (v) { return v === 'Todos' ? 'todos' : 'una parte'; }},
+      {campo: '_lote', tipo: 'lote', si: unaParte, pregunta: '¿Cuáles se van?',
+        conPotrero: 'potrero_origen',
+        lotes: function (v) { return lotesDeDueno(v.dueno); },
+        vacio: 'Ese dueño no tiene hacienda anotada en el campo.',
+        chip: function (v) { return v; }},
+      {campo: 'cabezas', tipo: 'numero', si: unaParte,
+        pregunta: '¿Cuántas se van?', unidad: 'cabezas', tope: true,
+        textoTope: function (t) { return 'De ésas hay ' + t + ', no más.'; },
+        chip: function (v) { return v + ' cabezas'; }}
+    ],
+    inline: [{
+      campo: 'motivo', etiqueta: '¿Por qué se van?',
+      opciones: function () { return (CAT && CAT.motivos_salida) || ['Venta']; },
+      defecto: 'Venta'
+    }],
+    frase: function (v) {
+      var lotes = lotesDeDueno(v.dueno);
+      if (v._alcance === 'Todos') {
+        var total = lotes.reduce(function (a, l) { return a + l.cabezas; }, 0);
+        return 'Se van del campo ' + total + ' ' +
+          pluralizar('animal', total) + ' de ' + v.dueno + ': ' +
+          lotes.map(function (l) {
+            return l.cabezas + ' ' + l.categoria + ' del ' + l.potrero;
+          }).join(', ');
+      }
+      return 'Salen ' + cabezasEnPalabras(v) + ' de ' + v.dueno + ' del ' +
+        v.potrero_origen;
+    },
+    aviso: function (v) {
+      if (v._origenAnotado) {
+        return 'Primero se corrige: estaban anotadas en el ' + v._origenAnotado +
+          ' y en realidad estaban en el ' + v.potrero_origen + '.';
+      }
+      return '';
+    },
+    botones: function (v) {
+      if (v._alcance !== 'Una parte' || !v.potrero_origen) return [];
+      return [{texto: 'No estaban en el ' + v.potrero_origen,
+        alApretar: function () {
+          ir('corregirOrigen', {def: defSalida(), valores: v});
+        }}];
+    },
+    validar: function (v) {
+      if (!v.dueno) return 'Falta decir de quién se van.';
+      if (!v.motivo) return 'Falta decir por qué se van.';
+      if (v._alcance === 'Todos') {
+        if (!lotesDeDueno(v.dueno).length) {
+          return 'Ese dueño no tiene hacienda anotada.';
+        }
+        return '';
+      }
+      if (!v.potrero_origen || !v.categoria) return 'Falta decir cuáles se van.';
+      if (!v.cabezas) return 'Faltan las cabezas.';
+      return '';
+    },
+    registros: function (v) {
+      var salida = (CAT && CAT.salida_campo) || SALIDA_CAMPO;
+      if (v._alcance === 'Todos') {
+        return lotesDeDueno(v.dueno).map(function (l) {
+          return {potrero_origen: l.potrero, potrero_destino: salida,
+            categoria: l.categoria, dueno: l.dueno, cabezas: l.cabezas};
+        });
+      }
+      var regs = [{potrero_origen: v.potrero_origen, potrero_destino: salida}];
+      // Estaban anotadas en otro potrero: primero se arregla eso, y después
+      // salen del potrero donde estaban de verdad.
+      if (v._origenAnotado) {
+        regs.unshift({potrero_origen: v._origenAnotado,
+          potrero_destino: v.potrero_origen,
+          motivo: (CAT && CAT.motivo_correccion) || 'Corrección de carga',
+          nota: 'Estaban anotadas en el ' + v._origenAnotado +
+            ' y estaban en el ' + v.potrero_origen + '. ' + (v.nota || '')});
+      }
+      return regs;
+    }
+  };
+}
+
+/** Si no estaban donde dice la planilla, se toca en el plano dónde estaban. */
+PANTALLAS.corregirOrigen = function (datos) {
+  var v = datos.valores;
+  var cuerpo = [el('p', 'pregunta', '¿En qué potrero estaban?')];
+  cuerpo.push(el('p', null, 'En la planilla figuran en el ' +
+    (v._origenAnotado || v.potrero_origen) + '. Tocá dónde estaban de verdad: ' +
+    'se arregla solo y le llega un aviso a JC.'));
+  cuerpo.push(selectorEnMapa({
+    alElegir: function (id) {
+      if (!v._origenAnotado) v._origenAnotado = v.potrero_origen;
+      if (id === v._origenAnotado) delete v._origenAnotado;
+      v.potrero_origen = id;
+      // El tope ahora lo pone el potrero nuevo.
+      v._tope = cabezasDelLote(id, v.categoria, v.dueno) || v.cabezas;
+      PILA.pop();
+      ir('form', {def: datos.def, valores: v, paso: 999});
+    },
+    marcados: [v._origenAnotado || v.potrero_origen],
+    pieMarcados: 'El marcado es donde figuran ahora.'
+  }));
+  return marco('¿Dónde estaban?', cuerpo);
+};
+
+/** Qué clase de movimiento es: lo primero que se pregunta. */
+PANTALLAS.queMovimiento = function () {
+  var cuerpo = [el('p', 'pregunta', '¿Qué pasó con la hacienda?')];
+  [['Cambió de potrero', 'rotar', 'De un potrero a otro, dentro del campo'],
+    ['Entró al campo', 'entrada', 'Llegó hacienda de afuera'],
+    ['Se fue del campo', 'salida', 'Venta, devolución, faena']
+  ].forEach(function (o) {
+    var b = boton('', function () { ir(o[1]); }, 'ancho');
+    b.appendChild(el('span', null, o[0]));
+    b.appendChild(el('small', null, o[2]));
+    cuerpo.push(b);
+  });
+  return marco('Mover hacienda', cuerpo);
+};
 
 function defContar() {
   return {
@@ -1395,6 +1964,9 @@ function pantallaForm(crearDef) {
 }
 
 PANTALLAS.mover = pantallaForm(defMover);
+PANTALLAS.rotar = pantallaForm(defRotar);
+PANTALLAS.entrada = pantallaForm(defEntrada);
+PANTALLAS.salida = pantallaForm(defSalida);
 PANTALLAS.contar = pantallaForm(defContar);
 PANTALLAS.pesada = pantallaForm(defPesada);
 PANTALLAS.sanidad = pantallaForm(defSanidad);
@@ -2160,7 +2732,12 @@ function franjaDelCampo(d, ix) {
 }
 
 /** El plano en sí. */
-function dibujarMapa(d, ix, modo) {
+/**
+ * alTocar: qué hacer cuando Nahuel toca un potrero. Sin eso abre la ficha,
+ * que es lo de siempre; las pantallas que eligen potrero en el mapa le pasan
+ * la suya.
+ */
+function dibujarMapa(d, ix, modo, alTocar) {
   var caja = el('div', 'mapa-caja');
   if (!GEO) {
     caja.appendChild(el('p', 'vacio-aviso', 'No pude bajar el plano.'));
@@ -2187,7 +2764,7 @@ function dibujarMapa(d, ix, modo) {
   (GEO.potreros || []).forEach(function (geo) {
     var clase = claseDePotrero(geo, ix);
     if (clase === 'oculto') return;
-    dibujarPotrero(NS, lienzo, geo, clase, d, ix, modo);
+    dibujarPotrero(NS, lienzo, geo, clase, d, ix, modo, alTocar);
   });
 
   dibujarLinderos(NS, lienzo, GEO);
@@ -2214,7 +2791,7 @@ function cajaDe(pts) {
   };
 }
 
-function dibujarPotrero(NS, lienzo, geo, clase, d, ix, modo) {
+function dibujarPotrero(NS, lienzo, geo, clase, d, ix, modo, alTocar) {
   var p = ix.potreros[geo.id];
   var grupos = ix.stock[geo.id] || [];
   var cabezas = grupos.reduce(function (a, g) { return a + g.cabezas; }, 0);
@@ -2233,7 +2810,8 @@ function dibujarPotrero(NS, lienzo, geo, clase, d, ix, modo) {
 
   if (clase !== 'instalacion') {
     poly.addEventListener('click', function () {
-      ir('ficha', {potrero: geo.id});
+      if (alTocar) alTocar(geo.id);
+      else ir('ficha', {potrero: geo.id});
     });
   }
   lienzo.appendChild(poly);
@@ -2558,9 +3136,9 @@ PANTALLAS.ficha = function (datos) {
   }
 
   // --- qué hacer desde acá --------------------------------------------------
-  cuerpo.push(boton('Mover hacienda desde acá', function () {
+  cuerpo.push(boton('Sacar hacienda de acá', function () {
     PILA = [{nombre: 'inicio', datos: {}}];
-    ir('mover', {valores: {potrero_origen: id}, paso: 1});
+    ir('rotar', {valores: {potrero_origen: id}, paso: 1});
   }, 'ancho'));
   cuerpo.push(boton('Contar este potrero', function () {
     PILA = [{nombre: 'inicio', datos: {}}];
@@ -2573,6 +3151,20 @@ PANTALLAS.ficha = function (datos) {
 // ===========================================================================
 // 16. Arranque
 // ===========================================================================
+
+/**
+ * Baja el stock de todo el campo y lo guarda. De acá sale lo que la app
+ * ofrece cuando hay que elegir hacienda (el plano, los lotes de un potrero,
+ * los animales de un cliente), así que se baja al abrir la app y después de
+ * cada movimiento, y queda guardado para cuando no hay señal.
+ */
+async function refrescarMapa() {
+  if (!navigator.onLine) return;
+  try {
+    var r = await apiGet('mapa');
+    if (r.ok) guardarCache('mapa', r);
+  } catch (e) {}
+}
 
 /**
  * Baja las listas de potreros, dueños y categorías cada vez que se abre la
@@ -2595,7 +3187,8 @@ async function arrancarDatos() {
       }
     }
   } catch (e) {}
-  sincronizar();
+  await sincronizar();
+  await refrescarMapa();
 }
 
 async function arrancar() {

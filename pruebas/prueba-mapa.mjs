@@ -324,7 +324,7 @@ async function principal() {
     ok(/Último manejo/.test(ficha) && /Vacunación/.test(ficha),
       'y el último manejo');
     ok(/Ocupado hace/.test(ficha), 'dice hace cuánto está ocupado');
-    ok(/Mover hacienda desde acá/.test(ficha) && /Contar este potrero/.test(ficha),
+    ok(/Sacar hacienda de acá/.test(ficha) && /Contar este potrero/.test(ficha),
       'con los dos botones para cargar');
 
     await tocar(pagina, 'Contar este potrero');
@@ -338,6 +338,9 @@ async function principal() {
     await pagina.evaluate(() => alInicio());
     await dormir(300);
     await tocar(pagina, 'Mover', 'incluye');
+    await pagina.waitForFunction(
+      () => /Qué pasó con la hacienda/.test(document.body.textContent),
+      { timeout: 10000 });
     const tocarPotrero = async id => {
       await pagina.waitForFunction(id => [...document.querySelectorAll('button span')]
         .some(s => s.textContent.trim() === id), { timeout: 10000 }, id);
@@ -348,14 +351,17 @@ async function principal() {
       }, id);
       await dormir(300);
     };
-    await pagina.waitForFunction(() => /De dónde salen/.test(document.body.textContent),
+    await tocar(pagina, 'Cambió de potrero', 'incluye');
+    await pagina.waitForFunction(
+      () => /En qué potrero están/.test(document.body.textContent),
       { timeout: 10000 });
     await tocarPotrero(MEDIO.id);
-    await tocarPotrero(AGRICOLA.id);
-    await tocar(pagina, CAT);
-    await tocar(pagina, D1);
+    // La hacienda sale del stock del potrero: no hay que elegir dueño.
+    await tocar(pagina, CAT + ' · ' + D1, 'incluye');
     for (const d of ['5']) await tocar(pagina, d);
     await tocar(pagina, 'LISTO');
+    await dormir(300);
+    await tocarPotrero(AGRICOLA.id);
     await dormir(400);
     const confirmacion = await pagina.evaluate(() => document.body.innerText);
     ok(/agricultura/i.test(confirmacion),

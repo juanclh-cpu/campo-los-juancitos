@@ -355,6 +355,8 @@ textarea, input[type="text"], input[type="date"] {
 .p-cliente-10 { fill: #827717; background: #827717; }
 .p-cliente-11 { fill: #283593; background: #283593; }
 .potrero { stroke: #ffffff; stroke-width: 1.6; cursor: pointer; }
+/* De dónde sale la hacienda, mientras se elige a dónde va. */
+.potrero.marcado { stroke: #111111; stroke-width: 5; }
 .potrero.ocupado-de-mas { stroke: #b71c1c; stroke-width: 4; }
 .etiqueta { fill: #111; font-weight: 800; pointer-events: none; text-anchor: middle; }
 .etiqueta.clara { fill: #fff; }
@@ -384,4 +386,34 @@ textarea, input[type="text"], input[type="date"] {
   font-size: 20px;
   font-weight: 700;
   margin-bottom: 12px;
+}
+
+/* ---------------------------------------------------------------------
+   Elegir qué hacienda, de la que hay anotada en el potrero
+   --------------------------------------------------------------------- */
+button.lote-boton {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  text-align: left;
+  min-height: var(--alto-boton);
+  margin-bottom: 10px;
+}
+button.lote-boton span { font-size: 21px; }
+button.lote-boton b { font-size: 28px; }
+button.lote-boton.elegido {
+  background: var(--verde-claro);
+  border-color: var(--verde);
+}
+
+/* "Buscarlo en la lista", debajo del plano. */
+details { margin-top: 16px; }
+details summary {
+  font-size: 20px;
+  font-weight: 700;
+  color: var(--gris);
+  padding: 12px 0;
+  cursor: pointer;
 }

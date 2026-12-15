@@ -27,6 +27,15 @@ const ok = (c, t, d) => {
 };
 const dormir = ms => new Promise(r => setTimeout(r, ms));
 
+async function esperar(fn, que, limiteMs = 20000) {
+  const hasta = Date.now() + limiteMs;
+  while (Date.now() < hasta) {
+    if (await fn()) return true;
+    await dormir(200);
+  }
+  throw new Error('se acabó el tiempo esperando: ' + que);
+}
+
 async function tocar(pagina, texto, modo = 'incluye') {
   const encontrado = await pagina.evaluate((texto, modo) => {
     const botones = [...document.querySelectorAll('button')];
@@ -183,15 +192,38 @@ async function principal() {
     await tocar(pagina, 'LISTO', 'exacto');
     await volverAlInicio(pagina);
 
-    console.log('\n3. Mover hacienda');
+    console.log('\n3. Cambiar de potrero');
+    // Recién contamos 30 en P1: la app tiene que ofrecer ese lote sola.
+    await pagina.evaluate(() => refrescarMapa());
+    await esperar(() => pagina.evaluate(
+      p => lotesEnPotrero(p).length > 0, P1), 'que baje el stock del campo');
     await tocar(pagina, 'Mover');
+    await foto(pagina, '09a-que-paso');
+    await tocar(pagina, 'Cambió de potrero');
     await tocar(pagina, P1, 'potrero');
-    await tocar(pagina, P2, 'potrero');
-    await tocar(pagina, CAT_A, 'exacto');
-    await tocar(pagina, DUENO, 'exacto');
+    await foto(pagina, '09b-que-hacienda');
+    const lotes = await pagina.evaluate(() => document.body.innerText);
+    ok(lotes.indexOf(CAT_A) >= 0 && lotes.indexOf(DUENO) >= 0 && /30/.test(lotes),
+      'ofrece la hacienda que hay en el potrero, sin escribir nada',
+      lotes.replace(/\n+/g, ' | ').slice(0, 90));
+    await tocar(pagina, CAT_A + ' · ' + DUENO);
+    // El tope lo pone el lote: 40 de 30 no pasa.
+    await teclear(pagina, '40');
+    await tocar(pagina, 'LISTO', 'exacto');
+    const tope = await pagina.evaluate(() => document.body.innerText);
+    ok(/Ahí hay 30/.test(tope), 'no deja sacar más de las que hay',
+      tope.replace(/\n+/g, ' | ').slice(0, 80));
+    await pagina.evaluate(() => {
+      [...document.querySelectorAll('button')].filter(b => b.textContent.trim() === '←')
+        .forEach(b => { b.click(); b.click(); });
+    });
     await teclear(pagina, '10');
     await tocar(pagina, 'LISTO', 'exacto');
+    await tocar(pagina, P2, 'potrero');
     await foto(pagina, '09-confirmar-mover');
+    const frase = await pagina.evaluate(() => document.body.innerText);
+    ok(frase.indexOf('Pasan 10') >= 0 && frase.indexOf(DUENO) >= 0,
+      'y lo dice en castellano', frase.split('\n').find(l => /Pasan/.test(l)));
     await tocar(pagina, 'GUARDAR', 'exacto');
     await pagina.waitForFunction(() => /Cómo quedó/.test(document.body.textContent),
       { timeout: 20000 });
@@ -349,6 +381,87 @@ async function principal() {
       mails.map(m => m.asunto).join(' | '));
     ok(mails.some(m => /Llovieron 25 mm/.test(m.cuerpo)),
       'y el cuerpo lo cuenta en castellano');
+
+    console.log('\n10. Se fue hacienda del campo');
+    await pagina.evaluate(() => alInicio());
+    await pagina.evaluate(() => refrescarMapa());
+    await esperar(() => pagina.evaluate(d => lotesDeDueno(d).length > 1, DUENO),
+      'que el dueño tenga hacienda en dos potreros');
+    await tocar(pagina, 'Mover');
+    await tocar(pagina, 'Se fue del campo');
+    const elegirDueno = await pagina.evaluate(() => document.body.innerText);
+    ok(elegirDueno.indexOf(DUENO + ' · 32') >= 0,
+      'ofrece los dueños con lo que tiene cada uno',
+      elegirDueno.replace(/\n+/g, ' | ').slice(0, 80));
+    await tocar(pagina, DUENO);
+    const alcance = await pagina.evaluate(() => document.body.innerText);
+    ok(/Todos: los 32/.test(alcance), 'y pregunta si se van todos',
+      alcance.replace(/\n+/g, ' | ').slice(0, 80));
+    await foto(pagina, '30-salida-todos-o-parte');
+    await tocar(pagina, 'Una parte');
+    await tocar(pagina, CAT_A + ' · ' + DUENO + ' · ' + P1);
+    await teclear(pagina, '5');
+    await tocar(pagina, 'LISTO', 'exacto');
+    const salida = await pagina.evaluate(() => document.body.innerText);
+    ok(/Salen 5 vacas/.test(salida) && salida.indexOf('del ' + P1) >= 0,
+      'la confirmación dice de qué potrero salen, sin que él lo elija',
+      salida.split('\n').find(l => /Salen/.test(l)));
+    await foto(pagina, '31-confirmar-salida');
+
+    // No estaban ahí: se corrige tocando en el plano dónde estaban.
+    await tocar(pagina, 'No estaban en el ' + P1);
+    await foto(pagina, '32-donde-estaban');
+    await tocar(pagina, P3, 'potrero');
+    const corregido = await pagina.evaluate(() => document.body.innerText);
+    ok(corregido.indexOf('estaban anotadas en el ' + P1) >= 0 &&
+       corregido.indexOf('estaban en el ' + P3) >= 0,
+      'avisa que primero se corrige de dónde salen',
+      corregido.split('\n').find(l => /Primero/.test(l)));
+    await tocar(pagina, 'GUARDAR', 'exacto');
+    await esperar(() => pagina.evaluate(() => ESTADO.pendientes === 0),
+      'que se manden los dos movimientos');
+    await dormir(500);
+
+    const planilla2 = await (await fetch(BASE + '/_planilla')).json();
+    const movs = filasDe(planilla2, 'Movimientos').map(f => {
+      const enc = planilla2.Movimientos[0];
+      const o = {};
+      enc.forEach((c, i) => { o[c] = f[i]; });
+      return o;
+    });
+    const correccion = movs.find(m => m.motivo === 'Corrección de carga');
+    const laSalida = movs.find(m => m.potrero_destino === 'Salida del campo');
+    ok(correccion && correccion.potrero_origen === P1 &&
+       correccion.potrero_destino === P3 && Number(correccion.cabezas) === 5,
+      'queda el movimiento de corrección, del potrero anotado al real',
+      correccion ? correccion.potrero_origen + '→' + correccion.potrero_destino : 'no está');
+    ok(laSalida && laSalida.potrero_origen === P3 && Number(laSalida.cabezas) === 5,
+      'y la salida sale del potrero real', laSalida ? laSalida.potrero_origen : 'no está');
+    ok(correccion && laSalida && correccion.grupo_id &&
+       correccion.grupo_id === laSalida.grupo_id,
+      'los dos van con el mismo grupo_id: fue un solo arreo');
+    ok(correccion && laSalida && String(correccion.cargado_en) < String(laSalida.cargado_en),
+      'y la corrección queda antes que la salida',
+      correccion ? correccion.cargado_en + ' / ' + laSalida.cargado_en : '');
+
+    console.log('\n11. Dueño nuevo desde la app');
+    await volverAlInicio(pagina);
+    await pagina.evaluate(() => alInicio());
+    await tocar(pagina, 'Mover');
+    await tocar(pagina, 'Entró al campo');
+    await tocar(pagina, 'Dueño nuevo', 'exacto');
+    await pagina.evaluate(() => {
+      document.querySelector('input[type="text"]').value = 'Pepe Naveira';
+    });
+    await tocar(pagina, 'SEGUIR', 'exacto');
+    await esperar(() => pagina.evaluate(
+      () => /¿Qué son\?/.test(document.body.textContent)),
+      'que lo dé de alta y siga');
+    ok(true, 'da de alta al dueño que no estaba y sigue con la carga');
+    const duenosAhora = await (await fetch(
+      BASE + '/api?accion=catalogos&token=' + activacion.token)).json();
+    ok(duenosAhora.catalogos.duenos.indexOf('Pepe Naveira') >= 0,
+      'y queda en la lista de la planilla');
 
   } finally {
     await navegador.close();
