@@ -403,6 +403,16 @@ button.lote-boton {
 }
 button.lote-boton span { font-size: 21px; }
 button.lote-boton b { font-size: 28px; }
+/* En el recuento, cada lote lleva debajo lo que había anotado. */
+button.lote-boton span b { display: block; font-size: 21px; }
+button.lote-boton span small {
+  display: block;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--gris);
+  margin-top: 2px;
+}
+button.lote-boton b.numerote { font-size: 32px; }
 button.lote-boton.elegido {
   background: var(--verde-claro);
   border-color: var(--verde);

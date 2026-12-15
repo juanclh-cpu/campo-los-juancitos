@@ -10,7 +10,7 @@
 
 /* Subir esto y VERSION en sw.js juntos en cada cambio. Se ve abajo de la
    pantalla principal, para saber de un vistazo qué versión tiene el teléfono. */
-var VERSION = 'v16';
+var VERSION = 'v17';
 
 var ENTRADA_CAMPO = 'Entrada al campo';
 var SALIDA_CAMPO = 'Salida del campo';
@@ -887,7 +887,8 @@ PANTALLAS.form = function (datos) {
     reemplazar('form', {def: def, valores: valores, paso: i});
   }));
   cuerpo.push(el('p', 'paso', 'Paso ' + (i + 1) + ' de ' + pasos.length));
-  cuerpo.push(el('p', 'pregunta', paso.pregunta));
+  cuerpo.push(el('p', 'pregunta', typeof paso.pregunta === 'function'
+    ? paso.pregunta(valores) : paso.pregunta));
 
   function seguir(valor) {
     valores[paso.campo] = valor;
@@ -940,6 +941,15 @@ PANTALLAS.form = function (datos) {
       }
       cuerpo.push(b);
     });
+    if (paso.aMano) {
+      // Si lo que pesó o curó no está anotado (vino a la manga de otro lado,
+      // el recuento está viejo), que pueda seguir igual, a mano.
+      cuerpo.push(boton(paso.aMano, function () {
+        valores._aMano = true;
+        delete valores._tope;
+        reemplazar('form', {def: def, valores: valores, paso: i});
+      }, 'secundario'));
+    }
     var cuando = cuandoBajeElStock();
     if (cuando && !navigator.onLine) {
       cuerpo.push(el('div', 'estado espera', 'Esto es lo que había el ' +
@@ -1077,6 +1087,11 @@ PANTALLAS.duenoNuevo = function (datos) {
   if (datos.error) cuerpo.push(el('div', 'falta', datos.error));
 
   function seguirCon(nombre) {
+    // El dueño nuevo se usa desde el formulario y desde el recuento.
+    if (datos.alElegir) {
+      PILA.pop();
+      return datos.alElegir(nombre);
+    }
     datos.valores[datos.campo] = nombre;
     PILA.pop();
     ir('form', {def: datos.def, valores: datos.valores, paso: datos.paso + 1});
@@ -1481,6 +1496,27 @@ var PASO_DUENO = {
  * la pantalla principal: queda para repetir el último y para corregir uno
  * que se cargó mal, que es donde hace falta tocar cualquier dato.
  */
+/** ¿Elige el lote de lo que hay anotado, o lo pone a mano? */
+function aMano(v) { return !!v._aMano; }
+function deLoAnotado(v) { return !v._aMano; }
+
+/**
+ * La categoría de los terneros recién nacidos, como esté escrita en la
+ * planilla. Si no están las dos, el nacimiento se carga como antes, con una
+ * sola categoría.
+ */
+function catCria(sexo) {
+  var busco = (sexo === 'macho') ? 'ternero' : 'ternera';
+  var hay = catCategorias().filter(function (c) {
+    return String(c).toLowerCase().indexOf(busco) === 0;
+  });
+  return hay.length ? hay[0] : '';
+}
+
+function naceSexado(v) {
+  return v.tipo === 'Nacimiento' && !!catCria('macho') && !!catCria('hembra');
+}
+
 function defMover() {
   return {
     tipo: 'Movimientos',
@@ -1829,12 +1865,19 @@ function defPesada() {
       'kg_cargados', 'momento'],
     conFoto: true,
     pasos: [
-      {campo: 'potrero', tipo: 'potrero', pregunta: '¿De qué potrero son?',
+      {campo: 'potrero', tipo: 'potreroMapa', pregunta: '¿De qué potrero son?',
         chip: function (v) { return 'del ' + v; }},
-      PASO_CATEGORIA,
-      PASO_DUENO,
+      {campo: '_lote', tipo: 'lote', pregunta: '¿Cuáles pesaste?',
+        si: deLoAnotado, lotes: function (v) { return lotesEnPotrero(v.potrero); },
+        vacio: 'En ese potrero no hay hacienda anotada.',
+        aMano: 'No está anotada: la elijo a mano',
+        chip: function (v) { return v; }},
+      Object.assign({si: aMano}, PASO_CATEGORIA),
+      Object.assign({si: aMano}, PASO_DUENO),
       {campo: 'cabezas_pesadas', tipo: 'numero', pregunta: '¿Cuántas pesaste?',
-        unidad: 'cabezas', chip: function (v) { return v + ' pesadas'; }},
+        unidad: 'cabezas', tope: true,
+        textoTope: function (t) { return 'Ahí hay ' + t + ', no más.'; },
+        chip: function (v) { return v + ' pesadas'; }},
       {campo: 'kg_modo', tipo: 'opciones', pregunta: '¿Qué kilos vas a poner?',
         columnas: 1,
         opciones: [
@@ -1877,6 +1920,7 @@ function defSanidad() {
     titulo: 'Manejo',
     campos: ['potrero', 'tipo', 'categoria', 'categoria_destino', 'dueno',
       'cabezas', 'causa_producto'],
+    // machos y hembras no son columnas de la hoja: salen como dos renglones.
     conFoto: true,
     textoCorto: {
       campo: 'causa_producto',
@@ -1895,23 +1939,61 @@ function defSanidad() {
     pasos: [
       {campo: 'tipo', tipo: 'opciones', pregunta: '¿Qué pasó?', columnas: 1,
         opciones: function () { return (CAT && CAT.tipos_sanidad) || []; }},
-      {campo: 'potrero', tipo: 'potrero', pregunta: '¿En qué potrero?',
+      {campo: 'potrero', tipo: 'potreroMapa', pregunta: '¿En qué potrero?',
         chip: function (v) { return 'en ' + v; }},
-      PASO_CATEGORIA,
+      {campo: '_lote', tipo: 'lote', si: deLoAnotado,
+        pregunta: function (v) {
+          return v.tipo === 'Nacimiento' ? '¿De qué madres nacieron?' : '¿Cuáles?';
+        },
+        lotes: function (v) { return lotesEnPotrero(v.potrero); },
+        vacio: 'En ese potrero no hay hacienda anotada.',
+        aMano: 'No está anotada: la elijo a mano',
+        chip: function (v) { return v; }},
+      Object.assign({si: function (v) {
+        // Si la planilla no tiene ternero y ternera, el nacimiento se carga
+        // con una categoría sola, como antes.
+        return aMano(v) || (v.tipo === 'Nacimiento' && !naceSexado(v));
+      }}, PASO_CATEGORIA),
       {campo: 'categoria_destino', tipo: 'opciones', pregunta: '¿A qué categoría pasan?',
         opciones: function (v) {
           return catCategorias().filter(function (c) { return c !== v.categoria; });
         },
         si: function (v) { return v.tipo === 'Cambio de categoría'; },
         chip: function (v) { return 'pasan a ' + v; }},
-      PASO_DUENO,
+      Object.assign({si: aMano}, PASO_DUENO),
+      {campo: 'machos', tipo: 'numero', si: naceSexado,
+        pregunta: '¿Cuántos machos nacieron?', unidad: 'machos',
+        chip: function (v) { return v + ' machos'; }},
+      {campo: 'hembras', tipo: 'numero', si: naceSexado,
+        pregunta: '¿Cuántas hembras nacieron?', unidad: 'hembras',
+        chip: function (v) { return v + ' hembras'; }},
       {campo: 'cabezas', tipo: 'numero', pregunta: '¿Cuántas cabezas?',
-        unidad: 'cabezas', chip: function (v) { return v + ' cabezas'; }}
+        si: function (v) { return !naceSexado(v); },
+        unidad: 'cabezas', tope: true,
+        textoTope: function (t) { return 'Ahí hay ' + t + ', no más.'; },
+        chip: function (v) { return v + ' cabezas'; }}
     ],
+    registros: function (v) {
+      if (!naceSexado(v)) return null;
+      // Un nacimiento son dos renglones: los terneros y las terneras, cada
+      // uno con su categoría, que es como entran al stock.
+      var lista = [];
+      if (v.machos) lista.push({categoria: catCria('macho'), cabezas: v.machos});
+      if (v.hembras) lista.push({categoria: catCria('hembra'), cabezas: v.hembras});
+      return lista;
+    },
     frase: function (v) {
       var que = cabezasEnPalabras(v) + ' de ' + v.dueno;
       var donde = ' en el ' + v.potrero;
-      if (v.tipo === 'Nacimiento') return 'Nacieron ' + que + donde;
+      if (v.tipo === 'Nacimiento') {
+        if (naceSexado(v)) {
+          var partes = [];
+          if (v.machos) partes.push(v.machos + ' ' + pluralizar(catCria('macho'), v.machos));
+          if (v.hembras) partes.push(v.hembras + ' ' + pluralizar(catCria('hembra'), v.hembras));
+          return 'Nacieron ' + partes.join(' y ') + ' de ' + v.dueno + donde;
+        }
+        return 'Nacieron ' + que + donde;
+      }
       if (v.tipo === 'Muerte') return 'Murieron ' + que + donde;
       if (v.tipo === 'Enfermo') return 'Hay ' + que + ' enfermas' + donde;
       if (v.tipo === 'Tratamiento') return 'Tratamiento a ' + que + donde;
@@ -1933,6 +2015,10 @@ function defSanidad() {
         return 'Falta decir a qué categoría pasan.';
       }
       if (!v.dueno) return 'Falta decir de quién son.';
+      if (naceSexado(v)) {
+        if (!v.machos && !v.hembras) return 'Faltan los terneros nacidos.';
+        return '';
+      }
       if (!v.cabezas) return 'Faltan las cabezas.';
       return '';
     }
@@ -1984,7 +2070,7 @@ PANTALLAS.mover = pantallaForm(defMover);
 PANTALLAS.rotar = pantallaForm(defRotar);
 PANTALLAS.entrada = pantallaForm(defEntrada);
 PANTALLAS.salida = pantallaForm(defSalida);
-PANTALLAS.contar = pantallaForm(defContar);
+PANTALLAS.contarUno = pantallaForm(defContar);
 PANTALLAS.pesada = pantallaForm(defPesada);
 PANTALLAS.sanidad = pantallaForm(defSanidad);
 PANTALLAS.recorrida = pantallaForm(defRecorrida);
@@ -2048,8 +2134,143 @@ PANTALLAS.lluvia = function (datos) {
   return marco('Lluvia', cuerpo);
 };
 
+
+/**
+ * Contar hacienda. Arranca por el plano, y después la app le muestra lo que
+ * tiene anotado en ese potrero para que confirme o corrija cada lote: no hay
+ * que acordarse de qué había. Se manda un recuento por cada lote contado.
+ */
+PANTALLAS.contar = function (datos) {
+  datos = datos || {};
+  var valores = {fecha: datos.fecha || hoyISO()};
+  var cuerpo = [chipFecha(valores, function () {
+    reemplazar('contar', {fecha: valores.fecha});
+  })];
+  cuerpo.push(el('p', 'pregunta', '¿Qué potrero contaste?'));
+  cuerpo.push(selectorEnMapa({
+    alElegir: function (id) {
+      recordarPotrero(id);
+      ir('contarLotes', {potrero: id, fecha: valores.fecha});
+    }
+  }));
+  return marco('Contar hacienda', cuerpo);
+};
+
+PANTALLAS.contarLotes = function (datos) {
+  datos = datos || {};
+  var potrero = datos.potrero;
+  var fecha = datos.fecha || hoyISO();
+  // La lista arranca con lo que hay anotado; lo que no esté se agrega.
+  var lotes = datos.lotes || lotesEnPotrero(potrero).map(function (l) {
+    return {categoria: l.categoria, dueno: l.dueno, anotadas: l.cabezas,
+      contadas: null};
+  });
+  var base = {potrero: potrero, fecha: fecha, lotes: lotes};
+  function paso(extra) {
+    reemplazar('contarLotes', Object.assign({}, base, extra || {}));
+  }
+
+  // --- Cuántas hay de este lote ---
+  if (datos.modo === 'cuantas') {
+    var l = lotes[datos.indice];
+    var cuantas = [el('p', 'pregunta', '¿Cuántas contaste?')];
+    cuantas.push(el('p', 'lote', l.categoria + ' de ' + l.dueno));
+    if (l.anotadas !== null) {
+      cuantas.push(boton('ESTÁN LAS ' + l.anotadas, function () {
+        l.contadas = l.anotadas;
+        paso();
+      }, 'ancho'));
+    }
+    cuantas.push(tecladoNumerico({
+      unidad: 'cabezas',
+      inicial: l.contadas !== null ? l.contadas : null,
+      alListo: function (n) { l.contadas = n; paso(); }
+    }));
+    return marco('Contar en el ' + potrero, cuantas);
+  }
+
+  // --- Un lote que no estaba anotado ---
+  if (datos.modo === 'categoria' || datos.modo === 'dueno') {
+    var eligiendo = [el('p', 'pregunta', datos.modo === 'categoria'
+      ? '¿Qué contaste que no estaba anotado?' : '¿De quién son?')];
+    var cont = el('div', 'opciones' + (datos.modo === 'dueno' ? ' una' : ''));
+    var lista = datos.modo === 'categoria' ? catCategorias() : catDuenos();
+    lista.forEach(function (o) {
+      cont.appendChild(boton(o, function () {
+        if (datos.modo === 'categoria') return paso({modo: 'dueno', categoria: o});
+        lotes.push({categoria: datos.categoria, dueno: o, anotadas: null,
+          contadas: null});
+        paso({modo: 'cuantas', indice: lotes.length - 1});
+      }));
+    });
+    eligiendo.push(cont);
+    if (datos.modo === 'dueno') {
+      eligiendo.push(boton('Dueño nuevo', function () {
+        ir('duenoNuevo', {alElegir: function (nombre) {
+          lotes.push({categoria: datos.categoria, dueno: nombre,
+            anotadas: null, contadas: null});
+          paso({modo: 'cuantas', indice: lotes.length - 1});
+        }});
+      }, 'secundario'));
+    }
+    return marco('Contar en el ' + potrero, eligiendo);
+  }
+
+  // --- La lista ---
+  var cuandoFue = {fecha: fecha};
+  var cuerpo = [chipFecha(cuandoFue, function () {
+    paso({fecha: cuandoFue.fecha});
+  })];
+  cuerpo.push(el('p', 'pregunta', '¿Qué hay en el ' + potrero + '?'));
+  if (!lotes.length) {
+    cuerpo.push(el('p', 'vacio-aviso',
+      'Acá no hay nada anotado. Agregá lo que contaste.'));
+  }
+  lotes.forEach(function (l, i) {
+    var b = boton('', function () { paso({modo: 'cuantas', indice: i}); },
+      'lote-boton' + (l.contadas !== null ? ' elegido' : ''));
+    var span = el('span');
+    span.appendChild(el('b', null, l.categoria + ' · ' + l.dueno));
+    span.appendChild(el('small', null, l.contadas === null
+      ? (l.anotadas === null ? 'tocá para contarlas'
+        : 'anotadas ' + l.anotadas + ' · tocá para contarlas')
+      : (l.anotadas === null ? 'no estaban anotadas'
+        : (l.contadas === l.anotadas ? 'igual que lo anotado'
+          : 'estaban anotadas ' + l.anotadas))));
+    b.appendChild(span);
+    b.appendChild(el('b', 'numerote', l.contadas === null ? '—' : String(l.contadas)));
+    cuerpo.push(b);
+  });
+  cuerpo.push(boton('Falta un lote', function () { paso({modo: 'categoria'}); },
+    'secundario'));
+
+  var contados = lotes.filter(function (l) { return l.contadas !== null; });
+  if (contados.length) {
+    cuerpo.push(el('div', 'frase', 'En el ' + potrero + ' hay ' +
+      contados.map(function (l) {
+        return l.contadas + ' ' + pluralizar(l.categoria, l.contadas) +
+          ' de ' + l.dueno;
+      }).join(', ')));
+    cuerpo.push(boton('GUARDAR', function () {
+      guardarRegistro({
+        tipo: 'Recuentos', titulo: 'Contar hacienda',
+        campos: ['potrero', 'categoria', 'dueno', 'cabezas'],
+        registros: function () {
+          return contados.map(function (l) {
+            return {categoria: l.categoria, dueno: l.dueno, cabezas: l.contadas};
+          });
+        }
+      }, {fecha: fecha, potrero: potrero});
+    }, 'ancho'));
+  }
+  if (lotes.length && contados.length < lotes.length) {
+    cuerpo.push(el('p', 'pie', 'Lo que no cuentes queda como está.'));
+  }
+  return marco('Contar en el ' + potrero, cuerpo);
+};
+
 var PANTALLA_DE_TIPO = {
-  'Lluvias': 'lluvia', 'Movimientos': 'mover', 'Recuentos': 'contar',
+  'Lluvias': 'lluvia', 'Movimientos': 'mover', 'Recuentos': 'contarUno',
   'Pesadas': 'pesada', 'Sanidad': 'sanidad', 'Recorridas': 'recorrida'
 };
 
@@ -3159,7 +3380,7 @@ PANTALLAS.ficha = function (datos) {
   }, 'ancho'));
   cuerpo.push(boton('Contar este potrero', function () {
     PILA = [{nombre: 'inicio', datos: {}}];
-    ir('contar', {valores: {potrero: id}, paso: 1});
+    ir('contarLotes', {potrero: id});
   }, 'ancho'));
 
   return marco(id, cuerpo);

@@ -51,9 +51,11 @@ ESQUEMA[HOJA.RECUENTOS] = ['id', 'fecha', 'persona', 'potrero', 'categoria',
 ESQUEMA[HOJA.PESADAS] = ['id', 'fecha', 'persona', 'potrero', 'categoria', 'dueno',
   'cabezas_pesadas', 'kg_modo', 'kg_cargados', 'kg_totales', 'kg_promedio',
   'momento', 'foto_url', 'nota'].concat(CONTROL);
+// grupo_id va al final, después de las columnas de control: un nacimiento
+// son dos renglones (machos y hembras) de un solo parto.
 ESQUEMA[HOJA.SANIDAD] = ['id', 'fecha', 'persona', 'potrero', 'tipo', 'categoria',
   'categoria_destino', 'dueno', 'cabezas', 'causa_producto', 'foto_url',
-  'nota'].concat(CONTROL);
+  'nota'].concat(CONTROL).concat(['grupo_id']);
 ESQUEMA[HOJA.RECORRIDAS] = ['id', 'fecha', 'persona', 'potrero', 'agua', 'alambre',
   'pasto', 'foto_url', 'nota'].concat(CONTROL);
 

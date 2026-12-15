@@ -132,6 +132,13 @@ async function principal() {
   const CAT_A = buscarCat('vaca', 0);
   const CAT_B = buscarCat('novillo', 2);
   const CAT_CRIA = buscarCat('ternera', 4);
+  // El nacimiento se carga separado en machos y hembras: las dos categorías
+  // salen de la planilla, igual que en la app.
+  const CRIA_M = catalogos.categorias.find(c => /^ternero/i.test(c));
+  const CRIA_H = catalogos.categorias.find(c => /^ternera/i.test(c));
+  if (!CRIA_M || !CRIA_H) {
+    throw new Error('la planilla no tiene ternero y ternera: esta prueba las necesita');
+  }
   const DUENO = catalogos.duenos[0];
   const DUENO_RE = DUENO.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
@@ -192,6 +199,12 @@ async function principal() {
     await tocar(pagina, 'Contar');
     await foto(pagina, '05-elegir-potrero');
     await tocar(pagina, P1, 'potrero');
+    // En P1 no hay nada anotado todavía: lo agrega él.
+    const vacio = await pagina.evaluate(() => document.body.innerText);
+    ok(/no hay nada anotado/i.test(vacio),
+      'si el potrero está vacío lo dice, en vez de dejarlo en blanco',
+      vacio.replace(/\n+/g, ' | ').slice(0, 80));
+    await tocar(pagina, 'Falta un lote', 'exacto');
     await tocar(pagina, CAT_A, 'exacto');
     await foto(pagina, '06-dueno');
     await tocar(pagina, DUENO, 'exacto');
@@ -199,6 +212,10 @@ async function principal() {
     await foto(pagina, '07-teclado');
     await tocar(pagina, 'LISTO', 'exacto');
     await foto(pagina, '08-confirmar-contar');
+    const listaRecuento = await pagina.evaluate(() => document.body.innerText);
+    ok(listaRecuento.indexOf(CAT_A) >= 0 && /30/.test(listaRecuento),
+      'y queda a la vista lo contado antes de guardar',
+      listaRecuento.replace(/\n+/g, ' | ').slice(0, 90));
     await tocar(pagina, 'GUARDAR', 'exacto');
     await pagina.waitForFunction(() => /Cómo quedó/.test(document.body.textContent),
       { timeout: 20000 });
@@ -271,6 +288,8 @@ async function principal() {
     console.log('\n4. Pesada');
     await tocar(pagina, 'Pesada');
     await tocar(pagina, P3, 'potrero');
+    // En P3 no hay nada anotado: la pesada igual se tiene que poder cargar.
+    await tocar(pagina, 'No está anotada');
     await tocar(pagina, CAT_B, 'exacto');
     await tocar(pagina, DUENO, 'exacto');
     await teclear(pagina, '10');
@@ -288,11 +307,22 @@ async function principal() {
     await foto(pagina, '12-manejo-que-paso');
     await tocar(pagina, 'Nacimiento', 'exacto');
     await tocar(pagina, P4, 'potrero');
-    await tocar(pagina, CAT_CRIA, 'exacto');
+    // Las madres no están anotadas en P4: las elige a mano.
+    await tocar(pagina, 'No está anotada');
+    await tocar(pagina, CAT_A, 'exacto');
     await tocar(pagina, DUENO, 'exacto');
+    const preguntaMachos = await pagina.evaluate(() => document.body.innerText);
+    ok(/machos/i.test(preguntaMachos),
+      'el nacimiento pregunta machos y hembras por separado',
+      preguntaMachos.split('\n').find(l => /cu[áa]nt/i.test(l)));
     await teclear(pagina, '2');
     await tocar(pagina, 'LISTO', 'exacto');
+    await teclear(pagina, '3');
+    await tocar(pagina, 'LISTO', 'exacto');
     await foto(pagina, '13-confirmar-sanidad');
+    const fraseNac = await pagina.evaluate(() => document.body.innerText);
+    ok(/Nacieron 2 .* y 3 /.test(fraseNac.replace(/\n/g, ' ')),
+      'y lo dice en castellano', fraseNac.split('\n').find(l => /Nacieron/.test(l)));
     await tocar(pagina, 'GUARDAR', 'exacto');
     await volverAlInicio(pagina);
 
@@ -330,10 +360,19 @@ async function principal() {
       'la pesada calculó el promedio sola',
       pes.kg_totales + ' kg totales, ' + pes.kg_promedio + ' kg cada uno');
 
-    const san = fila(planilla, 'Sanidad');
-    ok(san.tipo === 'Nacimiento' && san.categoria === CAT_CRIA &&
-      Number(san.cabezas) === 2 && san.potrero === P4,
-      'el nacimiento quedó bien', san.tipo + ' de ' + san.cabezas + ' en ' + san.potrero);
+    const encSan = planilla['Sanidad'][0];
+    const sanidades = filasDe(planilla, 'Sanidad')
+      .map(f => Object.fromEntries(encSan.map((c, i) => [c, f[i]])));
+    const machos = sanidades.find(f => f.categoria === CRIA_M);
+    const hembras = sanidades.find(f => f.categoria === CRIA_H);
+    ok(machos && hembras && Number(machos.cabezas) === 2 &&
+      Number(hembras.cabezas) === 3 && machos.potrero === P4 &&
+      machos.tipo === 'Nacimiento',
+      'el nacimiento quedó en dos renglones, machos y hembras',
+      sanidades.map(f => f.cabezas + ' ' + f.categoria).join(' / '));
+    ok(machos && hembras && machos.grupo_id && machos.grupo_id === hembras.grupo_id,
+      'los dos con el mismo grupo: fue un solo parto cargado de una vez',
+      machos ? String(machos.grupo_id).slice(0, 8) : '');
 
     const rr = fila(planilla, 'Recorridas');
     ok(rr.potrero === P5 && rr.agua === 'Bien' && rr.alambre === 'Bien' &&
@@ -347,9 +386,9 @@ async function principal() {
       stock[o.potrero + '|' + o.categoria] = Number(o.cabezas);
     });
     ok(stock[P1 + '|' + CAT_A] === 20 && stock[P2 + '|' + CAT_A] === 10 &&
-      stock[P4 + '|' + CAT_CRIA] === 2,
+      stock[P4 + '|' + CRIA_M] === 2 && stock[P4 + '|' + CRIA_H] === 3,
       'el stock quedó bien después de contar, mover y el nacimiento',
-      P1 + '=20, ' + P2 + '=10, ' + P4 + '=2');
+      P1 + '=20, ' + P2 + '=10, ' + P4 + '=2 machos y 3 hembras');
 
     console.log('\n8. Pantallas de consulta');
     await tocar(pagina, 'STOCK', 'exacto');
@@ -358,7 +397,7 @@ async function principal() {
     await foto(pagina, '15-stock-por-cliente');
     const totalTexto = await pagina.evaluate(() =>
       document.querySelector('.total').textContent);
-    ok(/32 cabezas/.test(totalTexto), 'el stock abre por cliente y da el total', totalTexto);
+    ok(/35 cabezas/.test(totalTexto), 'el stock abre por cliente y da el total', totalTexto);
     const porCliente = await pagina.evaluate(() => document.body.innerText);
     ok(new RegExp(DUENO_RE).test(porCliente) && /Vaca\s+30/.test(porCliente),
       'muestra cada cliente con sus categorías');
@@ -381,7 +420,7 @@ async function principal() {
       { timeout: 15000 });
     await foto(pagina, '17-cliente');
     const detalle = await pagina.evaluate(() => document.body.innerText);
-    ok(/Tiene 32 cabezas/.test(detalle), 'el detalle del cliente da el total');
+    ok(/Tiene 35 cabezas/.test(detalle), 'el detalle del cliente da el total');
     ok(detalle.indexOf(P1) >= 0 && detalle.indexOf(P2) >= 0,
       'y dice en qué potreros está', P1 + ', ' + P2);
 
@@ -401,10 +440,10 @@ async function principal() {
       { timeout: 10000 });
     await foto(pagina, '19-ultimos-registros');
     const cuantos = await pagina.evaluate(() => document.querySelectorAll('.ficha').length);
-    ok(cuantos === 6, 'los 6 registros se pueden corregir o borrar', cuantos + ' fichas');
+    ok(cuantos === 7, 'los 7 registros se pueden corregir o borrar', cuantos + ' fichas');
     const conNombre = await pagina.evaluate(() =>
       [...document.querySelectorAll('.ficha .cuando')].filter(e => /Nahuel/.test(e.textContent)).length);
-    ok(conNombre === 6, 'y cada uno dice quién lo cargó', conNombre + ' con nombre');
+    ok(conNombre === 7, 'y cada uno dice quién lo cargó', conNombre + ' con nombre');
 
     console.log('\n9. Avisos por mail');
     const mails = await (await fetch(BASE + '/_mails')).json();
@@ -423,12 +462,12 @@ async function principal() {
     await tocar(pagina, 'Mover');
     await tocar(pagina, 'Se fue del campo');
     const elegirDueno = await pagina.evaluate(() => document.body.innerText);
-    ok(elegirDueno.indexOf(DUENO + ' · 32') >= 0,
+    ok(elegirDueno.indexOf(DUENO + ' · 35') >= 0,
       'ofrece los dueños con lo que tiene cada uno',
       elegirDueno.replace(/\n+/g, ' | ').slice(0, 80));
     await tocar(pagina, DUENO);
     const alcance = await pagina.evaluate(() => document.body.innerText);
-    ok(/Todos: los 32/.test(alcance), 'y pregunta si se van todos',
+    ok(/Todos: los 35/.test(alcance), 'y pregunta si se van todos',
       alcance.replace(/\n+/g, ' | ').slice(0, 80));
     await foto(pagina, '30-salida-todos-o-parte');
     await tocar(pagina, 'Una parte');

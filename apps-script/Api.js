@@ -352,7 +352,12 @@ function idsDeHoja_(nombre) {
  */
 function contextoDeGuardado_() {
   var ctx = {duenos: duenosOficiales_(), categorias: {}, potreros: {},
-    stock: {}, haciaStock: true};
+    stock: {}, lluvias: {}, haciaStock: true};
+  // Lo que ya está anotado de lluvia, para no sumar dos veces el mismo día.
+  leerHoja_(HOJA.LLUVIAS).forEach(function (f) {
+    if (!esRegistroActivo_(f.estado)) return;
+    ctx.lluvias[claveLluvia_(aISO_(f.fecha), f.lugar)] = aNumero_(f.mm);
+  });
   leerHoja_(HOJA.CATEGORIAS).forEach(function (f) {
     var c = texto_(f.categoria);
     if (c && estaActivo_(f.activo)) ctx.categorias[sinAcentos_(c)] = c;
@@ -372,6 +377,11 @@ function contextoDeGuardado_() {
     ctx.haciaStock = false;
   }
   return ctx;
+}
+
+/** Un pluviómetro, un día: una sola medición. */
+function claveLluvia_(fecha, lugar) {
+  return texto_(fecha) + '|' + sinAcentos_(texto_(lugar));
 }
 
 /** Cuántas cabezas hay hoy de ese dueño y categoría en ese potrero. */
@@ -535,6 +545,9 @@ function guardarRegistros_(registros, dispositivo, persona) {
       resultados.push({id: id, estado: 'a_revisar', mensaje: falta});
     } else {
       aplicarAlStock_(ctx, tipo, datos);
+      if (tipo === HOJA.LLUVIAS) {
+        ctx.lluvias[claveLluvia_(datos.fecha, datos.lugar)] = datos.mm;
+      }
       guardadosDatos.push(Object.assign({hoja: tipo}, datos));
       resultados.push({id: id, estado: 'guardado'});
     }
@@ -683,6 +696,12 @@ function validar_(tipo, r, ctx) {
     if (texto_(r.mm) === '') return 'Faltan los milímetros';
     if (aNumero_(r.mm) < 0) return 'Los milímetros no pueden ser negativos';
     if (!texto_(r.lugar)) return 'Falta el lugar del pluviómetro';
+    // La misma lluvia cargada dos veces duplica el milimetraje del mes.
+    var yaEsta = (ctx.lluvias || {})[claveLluvia_(aISO_(r.fecha), r.lugar)];
+    if (yaEsta !== undefined) {
+      return 'Ya hay ' + yaEsta + ' mm anotados en ' + texto_(r.lugar) +
+        ' ese día. Si están mal, corregilos desde "Mis últimos registros".';
+    }
   }
   if (tipo === HOJA.MOVIMIENTOS) {
     var origen = texto_(r.potrero_origen);
@@ -817,6 +836,7 @@ function normalizar_(tipo, r, ctx) {
     d.cabezas = Math.round(aNumero_(r.cabezas));
     d.causa_producto = texto_(r.causa_producto);
     d.foto_url = texto_(r.foto_url);
+    d.grupo_id = texto_(r.grupo_id);
   } else if (tipo === HOJA.RECORRIDAS) {
     d.potrero = texto_(r.potrero);
     d.agua = texto_(r.agua);

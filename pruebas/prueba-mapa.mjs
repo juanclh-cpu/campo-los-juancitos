@@ -330,9 +330,12 @@ async function principal() {
     await tocar(pagina, 'Contar este potrero');
     await dormir(500);
     const contar = await pagina.evaluate(() => document.body.innerText);
-    ok(/Qué son|categoría/i.test(contar),
-      'Contar abre el formulario con el potrero ya elegido',
+    ok(contar.indexOf('¿Qué hay en el ' + MEDIO.id + '?') >= 0,
+      'Contar arranca en ese potrero, sin volver a elegirlo',
       contar.replace(/\n+/g, ' | ').slice(0, 70));
+    ok(/Falta un lote/.test(contar) && /tocá para contarlas/.test(contar),
+      'y muestra lo que hay anotado para confirmarlo o corregirlo',
+      contar.replace(/\n+/g, ' | ').slice(0, 90));
 
     titulo('5. Aviso al mover hacia un potrero de agricultura');
     await pagina.evaluate(() => alInicio());

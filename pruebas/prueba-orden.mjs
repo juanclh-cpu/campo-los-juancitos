@@ -1185,6 +1185,76 @@ titulo('34. La manga no es un potrero');
     (campo.mails[campo.mails.length - 1] || {}).cuerpo);
 }
 
+titulo('35. La misma lluvia dos veces');
+{
+  const campo = nuevoCampo();
+  const una = campo.post({ accion: 'guardar', registros: [
+    { id: 'll1', hoja: 'Lluvias', fecha: '2026-11-02', cargado_en: campo.ahora(),
+      mm: 20, lugar: 'Casa' }
+  ] });
+  ok(una.resultados[0].estado === 'guardado', 'la primera entra');
+
+  const otra = campo.post({ accion: 'guardar', registros: [
+    { id: 'll2', hoja: 'Lluvias', fecha: '2026-11-02', cargado_en: campo.ahora(),
+      mm: 20, lugar: 'Casa' }
+  ] });
+  ok(otra.resultados[0].estado === 'error' && /Ya hay 20 mm/.test(otra.resultados[0].mensaje),
+    'la segunda del mismo día y pluviómetro no', otra.resultados[0].mensaje);
+
+  const otroLugar = campo.post({ accion: 'guardar', registros: [
+    { id: 'll3', hoja: 'Lluvias', fecha: '2026-11-02', cargado_en: campo.ahora(),
+      mm: 14, lugar: 'Manga' },
+    { id: 'll4', hoja: 'Lluvias', fecha: '2026-11-03', cargado_en: campo.ahora(),
+      mm: 5, lugar: 'Casa' }
+  ] });
+  ok(otroLugar.resultados.every(r => r.estado === 'guardado'),
+    'pero otro pluviómetro y otro día sí');
+
+  // Dos veces en el mismo envío (la cola del celular mandó repetido).
+  const juntas = campo.post({ accion: 'guardar', registros: [
+    { id: 'll5', hoja: 'Lluvias', fecha: '2026-11-04', cargado_en: campo.ahora(),
+      mm: 8, lugar: 'Casa' },
+    { id: 'll6', hoja: 'Lluvias', fecha: '2026-11-04', cargado_en: campo.ahora(),
+      mm: 8, lugar: 'Casa' }
+  ] });
+  ok(juntas.resultados.filter(r => r.estado === 'guardado').length === 1,
+    'y si vienen las dos juntas, entra una sola',
+    juntas.resultados.map(r => r.estado).join(' / '));
+
+  // Corregir = borrar la vieja y cargar la nueva: eso tiene que poder.
+  campo.post({ accion: 'borrar', hoja: 'Lluvias', id: 'll1' });
+  const corregida = campo.post({ accion: 'guardar', registros: [
+    { id: 'll7', hoja: 'Lluvias', fecha: '2026-11-02', cargado_en: campo.ahora(),
+      mm: 25, lugar: 'Casa' }
+  ] });
+  ok(corregida.resultados[0].estado === 'guardado',
+    'si la borró porque estaba mal, puede cargar la buena',
+    corregida.resultados[0].mensaje);
+}
+
+titulo('36. Un nacimiento son machos y hembras');
+{
+  const campo = nuevoCampo();
+  const r = campo.post({ accion: 'guardar', registros: [
+    { id: 'n1', hoja: 'Sanidad', fecha: '2026-11-02', cargado_en: campo.ahora(),
+      tipo: 'Nacimiento', potrero: campo.P1, categoria: 'Ternero macho',
+      dueno: campo.D1, cabezas: 6, grupo_id: 'g1' },
+    { id: 'n2', hoja: 'Sanidad', fecha: '2026-11-02', cargado_en: campo.ahora(),
+      tipo: 'Nacimiento', potrero: campo.P1, categoria: 'Ternera',
+      dueno: campo.D1, cabezas: 4, grupo_id: 'g1' }
+  ] });
+  ok(r.resultados.every(x => x.estado === 'guardado'),
+    'entran los dos renglones', r.resultados.map(x => x.mensaje || x.estado).join(' / '));
+  const stock = {};
+  campo.entorno.contexto.leerHoja_('Stock').forEach(f => {
+    stock[String(f.potrero) + '|' + String(f.categoria)] = Number(f.cabezas);
+  });
+  ok(stock[campo.P1 + '|Ternero macho'] === 6 && stock[campo.P1 + '|Ternera'] === 4,
+    'y el stock los separa por categoría',
+    'machos ' + stock[campo.P1 + '|Ternero macho'] +
+    ', hembras ' + stock[campo.P1 + '|Ternera']);
+}
+
 console.log('\n' + (fallas === 0 ? '✓ Todas las pruebas pasaron.'
   : '✗ ' + fallas + ' prueba(s) fallaron.'));
 process.exit(fallas === 0 ? 0 : 1);
