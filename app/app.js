@@ -308,7 +308,16 @@ async function sincronizar(forzar) {
       } catch (e) { break; }   // sin señal: queda para después
     }
 
-    var guardar = pendientes.filter(function (c) { return c.op === 'guardar'; });
+    // En el orden en que pasaron las cosas en el campo, no en el que la base
+    // los devuelve: la planilla valida cada movimiento contra lo que hay en el
+    // potrero, y un recuento que llega después del movimiento que lo usa no
+    // sirve de nada.
+    var guardar = pendientes.filter(function (c) { return c.op === 'guardar'; })
+      .sort(function (a, b) {
+        var fa = (a.registro.fecha || '') + ' ' + (a.registro.cargado_en || '');
+        var fb = (b.registro.fecha || '') + ' ' + (b.registro.cargado_en || '');
+        return fa < fb ? -1 : (fa > fb ? 1 : 0);
+      });
     while (guardar.length) {
       // Con foto van de a pocos: pesan y la red del campo es flaca.
       var conFoto = guardar.slice(0, 3).some(function (c) { return !!c.registro.foto; });

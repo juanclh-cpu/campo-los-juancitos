@@ -58,7 +58,7 @@ function parteSemanal_(hastaISO) {
 
   Object.keys(ESQUEMA).forEach(function (hoja) {
     leerHoja_(hoja).forEach(function (f) {
-      if (texto_(f.estado) === 'borrado') return;
+      if (!esRegistroActivo_(f.estado)) return;
       var fecha = aISO_(f.fecha);
       if (!fecha || fecha < desde || fecha > hasta) return;
 

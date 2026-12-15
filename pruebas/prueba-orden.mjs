@@ -16,6 +16,8 @@ const ok = (c, t, d) => {
 };
 const titulo = t => console.log('\n' + t);
 
+
+
 function nuevoCampo() {
   const e = crearEntorno();
   e.contexto.sembrarCatalogos();
@@ -49,7 +51,11 @@ function nuevoCampo() {
       else h.appendRow([clave, valor, '']);
     },
     revisarInactividad: () => e.contexto.revisarInactividad(),
-    P1: potreros[0], P2: potreros[1],
+    // La hora del campo, como la manda el celular. Con ahora() el registro es
+    // del momento; con haceHoras() llegó tarde y hay que revisarlo.
+    ahora: () => e.contexto.ahoraISO_(),
+    haceHoras: n => e.contexto.aSello_(new Date(Date.now() - n * 3600000)),
+    P1: potreros[0], P2: potreros[1], P3: potreros[2],
     D1: cat.duenos[0], D2: cat.duenos[1], D3: cat.duenos[2], D4: cat.duenos[3],
     C1: cat.categorias[0], C2: cat.categorias[1]
   };
@@ -340,16 +346,49 @@ titulo('12. Una planilla con los encabezados viejos se pone al día sola');
     nueva ? nueva.persona + ', ' + nueva.mm + ' mm' : 'no está');
 }
 
-titulo('13. Mover más hacienda de la que había: se da de alta sola');
+titulo('13. Mover hacienda de un potrero donde no hay: la app lo rechaza');
 {
   const campo = nuevoCampo();
   // Sin ningún recuento previo: el potrero está en cero.
-  campo.post({ accion: 'guardar', persona: 'Nahuel', registros: [
+  const r = campo.post({ accion: 'guardar', persona: 'Nahuel', registros: [
     { id: 'alta-1', hoja: 'Movimientos', fecha: '2026-10-20',
-      cargado_en: '2026-10-20T10:00:00', potrero_origen: campo.P1,
+      cargado_en: campo.ahora(), potrero_origen: campo.P1,
       potrero_destino: campo.P2, categoria: campo.C1, dueno: campo.D1,
       cabezas: 30, motivo: 'Rotación' }
   ] });
+  ok(r.resultados[0].estado === 'error' && /no hay/.test(r.resultados[0].mensaje),
+    'no entra, y dice por qué', r.resultados[0].mensaje);
+  ok(campo.stock().size === 0, 'y no quedó nada cargado en ningún potrero');
+}
+
+titulo('14. Sacar más de las que hay: tampoco, y dice cuántas hay');
+{
+  const campo = nuevoCampo();
+  campo.post({ accion: 'guardar', registros: [
+    { id: 'r1', hoja: 'Recuentos', fecha: '2026-10-19', cargado_en: '2026-10-19T10:00:00',
+      potrero: campo.P1, categoria: campo.C1, dueno: campo.D1, cabezas: 26 }
+  ] });
+  const r = campo.post({ accion: 'guardar', persona: 'Nahuel', registros: [
+    { id: 'm1', hoja: 'Movimientos', fecha: '2026-10-20', cargado_en: campo.ahora(),
+      potrero_origen: campo.P1, potrero_destino: campo.P2, categoria: campo.C1,
+      dueno: campo.D1, cabezas: 30, motivo: 'Rotación' }
+  ] });
+  ok(r.resultados[0].estado === 'error' && /hay 26/.test(r.resultados[0].mensaje),
+    'dice cuántas hay de verdad', r.resultados[0].mensaje);
+  ok(campo.stock().get(campo.P1 + '|' + campo.C1 + '|' + campo.D1) === 26,
+    'y las 26 siguen donde estaban');
+}
+
+titulo('14b. La carga histórica sí se da de alta sola');
+{
+  const campo = nuevoCampo();
+  // Pegada a mano en la planilla, como la historia vieja del campo, donde
+  // faltan los movimientos de entrada.
+  campo.pegar('Movimientos', [{ id: 'hist-1', fecha: '2026-10-20',
+    persona: 'JC', potrero_origen: campo.P1, potrero_destino: campo.P2,
+    categoria: campo.C1, dueno: campo.D1, cabezas: 30, motivo: 'Rotación',
+    cargado_en: '2026-10-20T10:00:00', origen_carga: 'Carga histórica',
+    estado: 'activo' }]);
   const s = campo.stock();
   ok(s.get(campo.P1 + '|' + campo.C1 + '|' + campo.D1) === undefined,
     'el potrero de salida queda en cero, no en negativo',
@@ -364,30 +403,6 @@ titulo('13. Mover más hacienda de la que había: se da de alta sola');
   ok(/Alta autom/.test(filas[0].comentario) && /recuento/.test(filas[0].comentario),
     'y el comentario explica que hay que confirmarlo con un recuento',
     filas[0].comentario);
-}
-
-titulo('14. Mover más de lo que había: sólo da de alta la diferencia');
-{
-  const campo = nuevoCampo();
-  campo.post({ accion: 'guardar', persona: 'Nahuel', registros: [
-    { id: 'r1', hoja: 'Recuentos', fecha: '2026-10-19', cargado_en: '2026-10-19T10:00:00',
-      potrero: campo.P1, categoria: campo.C1, dueno: campo.D1, cabezas: 10 },
-    { id: 'm1', hoja: 'Movimientos', fecha: '2026-10-20',
-      cargado_en: '2026-10-20T10:00:00', potrero_origen: campo.P1,
-      potrero_destino: campo.P2, categoria: campo.C1, dueno: campo.D1,
-      cabezas: 30, motivo: 'Rotación' }
-  ] });
-  const s = campo.stock();
-  ok(s.get(campo.P2 + '|' + campo.C1 + '|' + campo.D1) === 30, 'llegaron las 30');
-  ok(s.get(campo.P1 + '|' + campo.C1 + '|' + campo.D1) === undefined,
-    'y el de salida quedó en cero');
-
-  const filas = campo.libreta(campo.D1);
-  const alta = filas.find(f => /Alta autom/.test(f.comentario || ''));
-  ok(alta && alta.ingreso === 20, 'dio de alta sólo las 20 que faltaban',
-    alta ? String(alta.ingreso) : 'no hay alta');
-  ok(filas[filas.length - 1].stock === 30,
-    'el saldo del cliente queda en 30', String(filas[filas.length - 1].stock));
 }
 
 titulo('15. Avisos para el encargado');
@@ -637,17 +652,41 @@ titulo('21. Si algo queda en negativo, la respuesta lo marca para revisar');
     'y sale una línea para revisar', est ? est.revisar[0] : '');
 }
 
-titulo('22. El alta automática también se avisa al guardar');
+titulo('22. Dos celulares mueven el mismo lote: el segundo queda a revisar');
 {
   const campo = nuevoCampo();
-  const r = campo.post({ accion: 'guardar', persona: 'Nahuel', registros: [
-    { id: 'a1', hoja: 'Movimientos', fecha: '2026-11-02', cargado_en: '2026-11-02T09:00:00',
-      potrero_origen: campo.P1, potrero_destino: campo.P2, categoria: campo.C1,
-      dueno: campo.D1, cabezas: 12, motivo: 'Rotación' }
+  campo.post({ accion: 'guardar', registros: [
+    { id: 'r1', hoja: 'Recuentos', fecha: '2026-11-01', cargado_en: '2026-11-01T08:00:00',
+      potrero: campo.P1, categoria: campo.C1, dueno: campo.D1, cabezas: 20 }
   ] });
-  const est = r.estado_stock;
-  ok(est && est.revisar.length === 1 && /Se dieron de alta 12/.test(est.revisar[0]),
-    'avisa que se dieron de alta solas', est ? est.revisar[0] : '');
+  // El primer celular se lleva las 20.
+  campo.post({ accion: 'guardar', persona: 'Nahuel', registros: [
+    { id: 'm1', hoja: 'Movimientos', fecha: '2026-11-02', cargado_en: campo.ahora(),
+      potrero_origen: campo.P1, potrero_destino: campo.P2, categoria: campo.C1,
+      dueno: campo.D1, cabezas: 20, motivo: 'Rotación' }
+  ] });
+  campo.mails.length = 0;
+  // El segundo las había cargado antes, sin señal, y sincroniza recién ahora.
+  const r = campo.post({ accion: 'guardar', persona: 'JC', registros: [
+    { id: 'm2', hoja: 'Movimientos', fecha: '2026-11-02', cargado_en: campo.haceHoras(3),
+      potrero_origen: campo.P1, potrero_destino: campo.P3, categoria: campo.C1,
+      dueno: campo.D1, cabezas: 20, motivo: 'Rotación' }
+  ] });
+  ok(r.resultados[0].estado === 'a_revisar',
+    'no se tira: queda guardado y marcado', r.resultados[0].estado);
+
+  const filas = campo.entorno.contexto.leerHoja_('Movimientos');
+  const m2 = filas.find(f => String(f.id) === 'm2');
+  ok(m2 && String(m2.estado) === 'a revisar',
+    'la fila dice "a revisar"', m2 ? String(m2.estado) : 'no está');
+
+  const s2 = campo.stock();
+  ok(s2.get(campo.P2 + '|' + campo.C1 + '|' + campo.D1) === 20 &&
+     s2.get(campo.P3 + '|' + campo.C1 + '|' + campo.D1) === undefined,
+    'y no cuenta en el stock: las 20 siguen donde las dejó el primero');
+
+  const aviso = campo.mails.find(m => /A REVISAR/.test(m.asunto));
+  ok(!!aviso, 'sale el aviso por mail', aviso ? aviso.asunto : 'no salió');
 }
 
 titulo('23. Manejo: inseminación, tacto y servicio con toro');
@@ -740,10 +779,14 @@ titulo('25. Parte semanal');
       potrero: campo.P1, agua: 'Sin agua', alambre: 'Roto', pasto: '1 Poco' },
     { id: 'p5', hoja: 'Recorridas', fecha: haceDiasISO(2), cargado_en: haceDiasISO(2) + 'T09:05:00',
       potrero: campo.P2, agua: 'Bien', alambre: 'Bien', pasto: '2 Normal' },
-    { id: 'p6', hoja: 'Movimientos', fecha: haceDiasISO(1), cargado_en: haceDiasISO(1) + 'T10:00:00',
-      potrero_origen: campo.P2, potrero_destino: campo.P1, categoria: campo.C1,
-      dueno: campo.D2, cabezas: 9, motivo: 'Rotación' }
   ] });
+  // Carga histórica: sale de un potrero donde no hay nada cargado, así que el
+  // cálculo le da de alta las 9 y el parte lo pone para revisar.
+  campo.pegar('Movimientos', [{ id: 'p6', fecha: haceDiasISO(1), persona: 'Nahuel',
+    potrero_origen: campo.P2, potrero_destino: campo.P1, categoria: campo.C1,
+    dueno: campo.D2, cabezas: 9, motivo: 'Rotación',
+    cargado_en: haceDiasISO(1) + 'T10:00:00', origen_carga: 'Carga histórica',
+    estado: 'activo' }]);
   // Algo viejo, que no tiene que salir en el parte.
   campo.pegar('Lluvias', [{ id: 'viejo', fecha: haceDiasISO(30), mm: 99,
     lugar: 'Casa', origen_carga: 'App', estado: 'activo' }]);
@@ -1027,6 +1070,106 @@ titulo('31. Coeficientes EV');
   ctx.armarHojas_();
   const despues = ctx.leerHoja_('Coeficientes').find(f => f.categoria === 'Toro');
   ok(despues.ev === 1.5, 'si se cambia un coeficiente, queda', String(despues.ev));
+}
+
+titulo('32. El dueño sale de la lista, escrito como en la planilla');
+{
+  const campo = nuevoCampo();
+  const ctx = campo.entorno.contexto;
+  // Como va a quedar la hoja: el nombre que vale, y los otros como alias.
+  const h = ctx.hoja_('Dueños', ctx.ESQUEMA_REF['Dueños']);
+  h.appendRow(['Marcos Verlotta', 99, 'sí', 'Marcos, Marcos Verlota', 'cliente',
+    '', '', '']);
+
+  campo.post({ accion: 'guardar', registros: [
+    { id: 'base', hoja: 'Recuentos', fecha: '2026-11-01',
+      cargado_en: '2026-11-01T08:00:00', potrero: campo.P1,
+      categoria: campo.C1, dueno: 'marcos', cabezas: 26 }
+  ] });
+  const fila = ctx.leerHoja_('Recuentos').find(f => String(f.id) === 'base');
+  ok(fila && String(fila.dueno) === 'Marcos Verlotta',
+    'cargado como "marcos", queda guardado como "Marcos Verlotta"',
+    fila ? String(fila.dueno) : 'no está');
+
+  const s = campo.stock();
+  ok(s.get(campo.P1 + '|' + campo.C1 + '|Marcos Verlotta') === 26,
+    'y el stock lo junta en un solo lote');
+
+  const r = campo.post({ accion: 'guardar', registros: [
+    { id: 'raro', hoja: 'Recuentos', fecha: '2026-11-01',
+      cargado_en: campo.ahora(), potrero: campo.P2, categoria: campo.C1,
+      dueno: 'Pepe Naveira', cabezas: 10 }
+  ] });
+  ok(r.resultados[0].estado === 'error' && /no está en la lista/.test(r.resultados[0].mensaje),
+    'un dueño que no está en la lista no entra', r.resultados[0].mensaje);
+}
+
+titulo('33. Dueño nuevo desde la app');
+{
+  const campo = nuevoCampo();
+  const ctx = campo.entorno.contexto;
+  const post = c => JSON.parse(ctx.doPost({ postData: { contents:
+    JSON.stringify(Object.assign({ token: campo.token }, c)) } }).getContent());
+
+  const ya = post({ accion: 'nuevo_dueno', nombre: campo.D1, persona: 'Nahuel' });
+  ok(ya.ok && ya.ya_estaba && ya.dueno === campo.D1,
+    'si ya estaba, no lo duplica', ya.dueno);
+
+  const nuevo = post({ accion: 'nuevo_dueno', nombre: 'Pepe Naveira',
+    persona: 'Nahuel' });
+  ok(nuevo.ok && nuevo.dueno === 'Pepe Naveira', 'da de alta al que no estaba',
+    nuevo.error || nuevo.dueno);
+  const alta = ctx.leerHoja_('Dueños').find(f => String(f.dueno) === 'Pepe Naveira');
+  ok(alta && String(alta.activo) === 'sí' && String(alta.creado_por) === 'Nahuel' &&
+     String(alta.origen_carga) === 'App' && String(alta.creado_en),
+    'con fecha, quién lo cargó y de dónde salió',
+    alta ? String(alta.creado_en) + ' / ' + String(alta.creado_por) : 'no está');
+  ok(campo.mails.some(m => /dueño nuevo/i.test(m.asunto)), 'y avisa por mail');
+
+  const parecido = post({ accion: 'nuevo_dueno', nombre: 'Pepe Naveyra',
+    persona: 'Nahuel' });
+  ok(!parecido.ok && parecido.codigo === 'parecido' &&
+     parecido.parecidos[0] === 'Pepe Naveira',
+    'antes de crear uno parecido, pregunta', parecido.error);
+
+  const igual = post({ accion: 'nuevo_dueno', nombre: 'Pepe Naveyra',
+    persona: 'Nahuel', confirmado: true });
+  ok(igual.ok && igual.dueno === 'Pepe Naveyra',
+    'si Nahuel dice que es otro, lo crea igual');
+}
+
+titulo('34. La manga no es un potrero');
+{
+  const campo = nuevoCampo();
+  campo.post({ accion: 'guardar', registros: [
+    { id: 'r1', hoja: 'Recuentos', fecha: '2026-11-01',
+      cargado_en: '2026-11-01T08:00:00', potrero: campo.P1,
+      categoria: campo.C1, dueno: campo.D1, cabezas: 40 }
+  ] });
+  const r = campo.post({ accion: 'guardar', registros: [
+    { id: 'm1', hoja: 'Movimientos', fecha: '2026-11-02', cargado_en: campo.ahora(),
+      potrero_origen: campo.P1, potrero_destino: 'Corral/manga',
+      categoria: campo.C1, dueno: campo.D1, cabezas: 40, motivo: 'Rotación' }
+  ] });
+  ok(r.resultados[0].estado === 'error' && /manga/.test(r.resultados[0].mensaje),
+    'no se puede mandar hacienda a la manga', r.resultados[0].mensaje);
+
+  const ok2 = campo.post({ accion: 'guardar', registros: [
+    { id: 'm2', hoja: 'Movimientos', fecha: '2026-11-02', cargado_en: campo.ahora(),
+      potrero_origen: campo.P1, potrero_destino: campo.P2, paso_por_manga: true,
+      categoria: campo.C1, dueno: campo.D1, cabezas: 40, motivo: 'Rotación' }
+  ] });
+  ok(ok2.resultados[0].estado === 'guardado',
+    'pero sí marcar que pasaron por la manga', ok2.resultados[0].mensaje);
+  const fila = campo.entorno.contexto.leerHoja_('Movimientos')
+    .find(f => String(f.id) === 'm2');
+  ok(fila && String(fila.paso_por_manga) === 'sí',
+    'y queda anotado en la columna', fila ? String(fila.paso_por_manga) : 'no está');
+  ok(campo.mails.some(m => /por la manga/.test(m.cuerpo || '')),
+    'el mail lo dice');
+  ok(campo.mails.some(m => /Quedan 0 en el/.test(m.cuerpo || '')),
+    'y dice cuánto quedó en el potrero',
+    (campo.mails[campo.mails.length - 1] || {}).cuerpo);
 }
 
 console.log('\n' + (fallas === 0 ? '✓ Todas las pruebas pasaron.'

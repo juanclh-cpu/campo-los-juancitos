@@ -12,7 +12,7 @@ function lluviaDeDias_(dias) {
   var desde = diasAntes_(hasta, dias - 1);
   var mm = 0;
   leerHoja_(HOJA.LLUVIAS).forEach(function (f) {
-    if (texto_(f.estado) === 'borrado') return;
+    if (!esRegistroActivo_(f.estado)) return;
     var fecha = aISO_(f.fecha);
     if (fecha >= desde && fecha <= hasta) mm += aNumero_(f.mm);
   });
@@ -23,7 +23,7 @@ function lluviaDeDias_(dias) {
 function ultimoPorPotrero_(hoja, armar) {
   var salida = {};
   leerHoja_(hoja).forEach(function (f) {
-    if (texto_(f.estado) === 'borrado') return;
+    if (!esRegistroActivo_(f.estado)) return;
     var potrero = texto_(f.potrero);
     var fecha = aISO_(f.fecha);
     if (!potrero || !fecha) return;

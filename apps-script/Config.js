@@ -40,8 +40,12 @@ var CONTROL = ['cargado_en', 'dispositivo', 'origen_carga', 'estado'];
 /** Esquema exacto de cada hoja de registro (en orden de columna). */
 var ESQUEMA = {};
 ESQUEMA[HOJA.LLUVIAS] = ['id', 'fecha', 'persona', 'mm', 'lugar', 'nota'].concat(CONTROL);
+// paso_por_manga y grupo_id van después de las columnas de control, no en su
+// lugar "natural": la planilla Financiera lee Movimientos por posición y
+// correr "estado" del lugar 14 al 16 la rompería.
 ESQUEMA[HOJA.MOVIMIENTOS] = ['id', 'fecha', 'persona', 'potrero_origen',
-  'potrero_destino', 'categoria', 'dueno', 'cabezas', 'motivo', 'nota'].concat(CONTROL);
+  'potrero_destino', 'categoria', 'dueno', 'cabezas', 'motivo', 'nota']
+  .concat(CONTROL).concat(['paso_por_manga', 'grupo_id']);
 ESQUEMA[HOJA.RECUENTOS] = ['id', 'fecha', 'persona', 'potrero', 'categoria',
   'dueno', 'cabezas', 'nota'].concat(CONTROL);
 ESQUEMA[HOJA.PESADAS] = ['id', 'fecha', 'persona', 'potrero', 'categoria', 'dueno',
@@ -59,7 +63,10 @@ var ESQUEMA_REF = {};
 // mano y para la planilla Financiera: el script no las toca ni las borra.
 ESQUEMA_REF[HOJA.POTREROS] = ['id', 'lote', 'hectareas', 'uso', 'activo',
   'recurso', 'quien_lo_usa', 'nota'];
-ESQUEMA_REF[HOJA.DUENOS] = ['dueno', 'orden', 'activo'];
+// alias: otros nombres con los que aparece el mismo dueño, separados por coma.
+// tipo: "propio" o "cliente".
+ESQUEMA_REF[HOJA.DUENOS] = ['dueno', 'orden', 'activo', 'alias', 'tipo',
+  'creado_en', 'creado_por', 'origen_carga'];
 ESQUEMA_REF[HOJA.CATEGORIAS] = ['categoria', 'orden', 'activo'];
 ESQUEMA_REF[HOJA.STOCK] = ['potrero', 'lote', 'hectareas', 'categoria', 'dueno',
   'cabezas', 'desde', 'dias', 'recalculado_en'];
@@ -83,6 +90,22 @@ var ESQUEMA_LIBRETA = ['Fecha', 'Categoría', 'Ingreso', 'Egreso', 'Muertes',
 var ENTRADA_CAMPO = 'Entrada al campo';
 var SALIDA_CAMPO = 'Salida del campo';
 
+/**
+ * La manga no es un potrero: la hacienda que pasa por ahí sigue siendo del
+ * potrero de donde vino. En los registros nuevos no se puede usar ni como
+ * origen ni como destino; en los viejos se sigue leyendo igual.
+ */
+var CORRAL = 'Corral/manga';
+
+/** Motivos por los que la hacienda se va del campo. */
+var MOTIVOS_SALIDA = ['Venta', 'Devolución a dueño', 'Faena', 'Otro'];
+
+/**
+ * Un registro que llega más tarde que esto se considera cargado sin señal:
+ * si para entonces el lote ya no da, en vez de rechazarlo queda "a revisar".
+ */
+var MINUTOS_PARA_REVISAR = 10;
+
 // Lo que se anota en "Manejo" (la hoja sigue llamándose Sanidad). Sólo
 // Nacimiento, Muerte y Cambio de categoría mueven el stock.
 var TIPOS_SANIDAD = ['Nacimiento', 'Muerte', 'Enfermo', 'Tratamiento',
@@ -93,7 +116,14 @@ var TIPOS_SANIDAD = ['Nacimiento', 'Muerte', 'Enfermo', 'Tratamiento',
 var TIPOS_SANIDAD_SIN_STOCK = ['Enfermo', 'Tratamiento', 'Vacunación',
   'Capada de terneros', 'Inseminación', 'Tacto', 'Servicio con toro'];
 var MOTIVOS_MOVIMIENTO = ['Rotación', 'Entrada', 'Venta', 'Faena',
-  'Devolución a dueño', 'Otro'];
+  'Devolución a dueño', 'Corrección de carga', 'Otro'];
+
+/**
+ * Cuando la hacienda estaba anotada en un potrero y en realidad estaba en
+ * otro, se guarda un movimiento con este motivo del potrero anotado al real.
+ * No es un movimiento de verdad: nadie arreó nada.
+ */
+var MOTIVO_CORRECCION = 'Corrección de carga';
 var LUGARES_LLUVIA = ['Casa', 'Manga', 'Otro'];
 
 var CARPETA_FOTOS = 'Registro Campo - Fotos';
@@ -218,6 +248,58 @@ function aNumero_(v) {
 
 function texto_(v) {
   return (v === null || v === undefined) ? '' : String(v).trim();
+}
+
+/**
+ * Texto comparable: sin mayúsculas, sin acentos y sin espacios ni puntos.
+ * Con esto "Pepe naveira", "PEPE NAVEIRA" y "Pepe Naveira" caen en el mismo.
+ */
+function sinAcentos_(texto) {
+  texto = String(texto).toLowerCase();
+  texto = texto.replace(/[\u0300-\u036f]/g, '');   // tildes escritas aparte
+  var de = 'áàäâãéèëêíìïîóòöôõúùüûñç';
+  var a = 'aaaaaeeeeiiiiooooouuuunc';
+  var salida = '';
+  for (var i = 0; i < texto.length; i++) {
+    var p = de.indexOf(texto.charAt(i));
+    salida += (p >= 0) ? a.charAt(p) : texto.charAt(i);
+  }
+  return salida.replace(/[^a-z0-9]/g, '');          // espacios, puntos, guiones
+}
+
+/**
+ * Una fila de registro cuenta sólo si dice "activo" (o si está vacía, que es
+ * como quedan las filas pegadas a mano). Lo que dice "borrado" o "a revisar"
+ * no entra en ninguna cuenta.
+ */
+function esRegistroActivo_(valor) {
+  var t = texto_(valor).toLowerCase();
+  return t === '' || t === 'activo';
+}
+
+/**
+ * Los dueños, por nombre comparable: el oficial y cada uno de sus alias
+ * apuntan al nombre oficial. Así "marcos" se guarda como "Marcos Verlotta".
+ */
+function duenosOficiales_() {
+  var mapa = {};
+  leerHoja_(HOJA.DUENOS).forEach(function (f) {
+    var oficial = texto_(f.dueno);
+    if (!oficial) return;
+    mapa[sinAcentos_(oficial)] = oficial;
+    texto_(f.alias).split(/[,;]/).forEach(function (a) {
+      var clave = sinAcentos_(a);
+      if (clave) mapa[clave] = oficial;
+    });
+  });
+  return mapa;
+}
+
+/** El nombre oficial de un dueño, o '' si no está en la hoja Dueños. */
+function duenoOficial_(nombre, mapa) {
+  var clave = sinAcentos_(nombre);
+  if (!clave) return '';
+  return (mapa || duenosOficiales_())[clave] || '';
 }
 
 /** Clave de agrupación potrero+categoría+dueño. */

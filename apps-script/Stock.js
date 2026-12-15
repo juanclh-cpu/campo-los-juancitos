@@ -22,7 +22,7 @@ function eventos_() {
   var ev = [];
 
   leerHoja_(HOJA.RECUENTOS).forEach(function (f) {
-    if (texto_(f.estado) === 'borrado') return;
+    if (!esRegistroActivo_(f.estado)) return;
     var fecha = aISO_(f.fecha);
     if (!fecha) return;
     ev.push({
@@ -35,7 +35,7 @@ function eventos_() {
   });
 
   leerHoja_(HOJA.MOVIMIENTOS).forEach(function (f) {
-    if (texto_(f.estado) === 'borrado') return;
+    if (!esRegistroActivo_(f.estado)) return;
     var fecha = aISO_(f.fecha);
     if (!fecha) return;
     ev.push({
@@ -49,7 +49,7 @@ function eventos_() {
   });
 
   leerHoja_(HOJA.SANIDAD).forEach(function (f) {
-    if (texto_(f.estado) === 'borrado') return;
+    if (!esRegistroActivo_(f.estado)) return;
     var fecha = aISO_(f.fecha);
     if (!fecha) return;
     var tipo = texto_(f.tipo);
@@ -217,10 +217,17 @@ function calcularTodo_(conDiario) {
       }
 
     } else if (e.clase === 'movimiento') {
-      // Si se saca de un potrero más hacienda de la que había cargada (por
-      // ejemplo, un cliente que nunca se dio de alta), la diferencia se da de
-      // alta sola a nombre de ese dueño, así el movimiento no deja negativos.
-      if (e.origen && e.origen !== ENTRADA_CAMPO && e.origen !== SALIDA_CAMPO) {
+      // Si se saca de un potrero más hacienda de la que había cargada, la
+      // diferencia se da de alta sola a nombre de ese dueño, así el
+      // movimiento no deja negativos.
+      //
+      // Esto es SÓLO para la carga histórica, donde faltan los movimientos
+      // viejos. Lo que entra por la app ya se valida contra el stock al
+      // guardar: si ahí se diera de alta sola, un error de carga quedaría
+      // tapado en vez de saltar. Fue justo lo que pasó el 15/12/2026, con
+      // una salida desde la manga a nombre de un dueño que no existía.
+      if (e.historico && e.origen && e.origen !== ENTRADA_CAMPO &&
+          e.origen !== SALIDA_CAMPO) {
         var go = grupo_(e.origen, e.categoria, e.dueno);
         var habia = Math.max(go.cabezas, 0);
         var falta = e.cabezas - habia;

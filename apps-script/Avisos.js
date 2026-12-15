@@ -13,7 +13,7 @@
 var PROP_ULTIMO_AVISO_INACTIVIDAD = 'ULTIMO_AVISO_INACTIVIDAD';
 
 /** Mail con lo que se acaba de cargar. Nunca hace fallar un guardado. */
-function avisarRegistros_(registros, persona, dispositivo) {
+function avisarRegistros_(registros, persona, dispositivo, calculo) {
   try {
     if (!registros || !registros.length) return;
     if (texto_(config_('avisar_cada_registro', 'sí')).toLowerCase() === 'no') return;
@@ -22,11 +22,17 @@ function avisarRegistros_(registros, persona, dispositivo) {
 
     var quien = texto_(persona) || 'Alguien';
     var cuantos = registros.length;
+    var revisar = registros.filter(function (r) {
+      return texto_(r.estado) === 'a revisar';
+    }).length;
     var asunto = 'Campo: ' + quien + ' cargó ' + cuantos +
-      (cuantos === 1 ? ' registro' : ' registros');
+      (cuantos === 1 ? ' registro' : ' registros') +
+      (revisar ? ' — ' + revisar + ' A REVISAR' : '');
 
     var lineas = registros.map(function (r) {
-      return '• ' + fechaCorta_(r.fecha) + ' — ' + enPalabras_(r);
+      return '• ' + fechaCorta_(r.fecha) + ' — ' + enPalabras_(r) +
+        quedaEnElPotrero_(r, calculo) +
+        (texto_(r.estado) === 'a revisar' ? '  [A REVISAR: no entró en el stock]' : '');
     });
 
     var cuerpo = quien + ' cargó ' + cuantos +
@@ -38,6 +44,73 @@ function avisarRegistros_(registros, persona, dispositivo) {
     MailApp.sendEmail(destinos.join(','), asunto, cuerpo);
   } catch (e) {
     registrarLog_('aviso fallado', persona, dispositivo, 0, 0, 0,
+      String(e && e.message ? e.message : e));
+  }
+}
+
+/**
+ * Lo que quedó en el potrero después del movimiento, para el mail:
+ * "Quedan 133 en el 13c". Sale del cálculo que ya se corrió al guardar.
+ */
+function quedaEnElPotrero_(r, calculo) {
+  if (!calculo || !calculo.stock) return '';
+  if (texto_(r.hoja) !== HOJA.MOVIMIENTOS) return '';
+  if (texto_(r.estado) === 'a revisar') return '';
+  var potrero = texto_(r.potrero_origen);
+  if (!potrero || potrero === ENTRADA_CAMPO) potrero = texto_(r.potrero_destino);
+  if (!potrero || potrero === SALIDA_CAMPO || potrero === ENTRADA_CAMPO) return '';
+  var cabezas = 0, hay = false;
+  calculo.stock.forEach(function (s) {
+    if (s.potrero !== potrero) return;
+    if (s.categoria !== texto_(r.categoria) || s.dueno !== texto_(r.dueno)) return;
+    cabezas = s.cabezas;
+    hay = true;
+  });
+  if (!hay) cabezas = 0;
+  return '. Quedan ' + cabezas + ' en el ' + potrero;
+}
+
+/** Mail cuando Nahuel da de alta un dueño nuevo desde la app. */
+function avisarDuenoNuevo_(nombre, persona) {
+  try {
+    var destinos = mailsDe_('mail_avisos');
+    if (!destinos.length) return;
+    MailApp.sendEmail(destinos.join(','),
+      'Campo: dueño nuevo — ' + nombre,
+      (texto_(persona) || 'Alguien') + ' cargó una entrada a nombre de "' +
+      nombre + '", que no estaba en la lista, y la app lo dio de alta.\n\n' +
+      'Si en realidad es alguien que ya estaba con otro nombre, juntalos:\n' +
+      'poné el nombre mal escrito en la columna "alias" del que vale, y\n' +
+      'borrá la fila de más.\n\n' +
+      'Hoja Dueños: ' + ss_().getUrl());
+  } catch (e) {
+    registrarLog_('aviso dueño nuevo fallado', persona, '', 0, 0, 0,
+      String(e && e.message ? e.message : e));
+  }
+}
+
+/** Mail aparte cuando un registro llegó tarde y el lote ya no daba. */
+function avisarARevisar_(registros, persona) {
+  try {
+    if (!registros || !registros.length) return;
+    var destinos = mailsDe_('mail_avisos').concat(mailsDe_('mail_encargado'));
+    if (!destinos.length) return;
+    var quien = texto_(persona) || 'Alguien';
+    var lineas = registros.map(function (r) {
+      return '• ' + enPalabras_(r) + '\n  ' + texto_(r.motivo);
+    });
+    MailApp.sendEmail(destinos.join(','),
+      'Campo: ' + registros.length +
+      (registros.length === 1 ? ' registro quedó' : ' registros quedaron') +
+      ' A REVISAR',
+      'Esto lo cargó ' + quien + ' sin señal, y cuando llegó a la planilla el\n' +
+      'potrero ya no tenía esa hacienda: otro celular la movió antes.\n\n' +
+      'Quedó guardado pero NO cuenta en el stock, hasta que alguien lo arregle:\n\n' +
+      lineas.join('\n') +
+      '\n\n— — —\nPlanilla: ' + ss_().getUrl() +
+      '\nBuscá la columna "estado" en la hoja Movimientos.');
+  } catch (e) {
+    registrarLog_('aviso a revisar fallado', persona, '', 0, 0, 0,
       String(e && e.message ? e.message : e));
   }
 }
@@ -65,8 +138,10 @@ function enPalabras_(r) {
         texto_(r.dueno) + ' del ' + texto_(r.potrero_origen) +
         ' (' + texto_(r.motivo) + ')';
     }
-    return 'Movió ' + cab + ' ' + texto_(r.categoria) + ' de ' + texto_(r.dueno) +
-      ': ' + texto_(r.potrero_origen) + ' → ' + texto_(r.potrero_destino);
+    return 'Pasaron ' + cab + ' ' + texto_(r.categoria) + ' de ' +
+      texto_(r.dueno) + ' del ' + texto_(r.potrero_origen) + ' al ' +
+      texto_(r.potrero_destino) +
+      (texto_(r.paso_por_manga) === 'sí' ? ' (por la manga)' : '');
   }
   if (hoja === HOJA.RECUENTOS) {
     return 'Contó ' + cab + ' ' + texto_(r.categoria) + ' de ' + texto_(r.dueno) +
@@ -96,7 +171,7 @@ function ultimoRegistro_() {
   var ultimo = '';
   Object.keys(ESQUEMA).forEach(function (nombre) {
     leerHoja_(nombre).forEach(function (f) {
-      if (texto_(f.estado) === 'borrado') return;
+      if (!esRegistroActivo_(f.estado)) return;
       var sello = aSello_(f.cargado_en);
       if (sello && sello > ultimo) ultimo = sello;
     });

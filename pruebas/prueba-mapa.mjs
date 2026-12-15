@@ -47,6 +47,24 @@ async function tocar(pagina, texto, modo = 'exacto') {
  * Si alguien sube COLORES_CLIENTE y se olvida de agregar las clases en el
  * CSS, los últimos dueños quedan sin color y el plano no se puede leer.
  */
+/**
+ * Los nombres del plano y los de la hoja Potreros tienen que ser los mismos:
+ * si no, Nahuel toca un potrero en el mapa y la app no sabe cuál es. Sólo
+ * corre con los datos del campo (Semilla.js); en el servidor no están.
+ */
+function revisarNombresDelPlano(potrerosDeLaPlanilla) {
+  const geo = JSON.parse(fs.readFileSync('app/potreros-geo.json', 'utf8'));
+  const dibujados = geo.potreros.map(p => p.id);
+  // Las instalaciones (la manga, los galpones) no se dibujan: no son potreros.
+  const sinDibujo = potrerosDeLaPlanilla
+    .filter(p => (p.uso || '') !== 'Instalaciones')
+    .map(p => p.id)
+    .filter(id => dibujados.indexOf(id) < 0);
+  ok(sinDibujo.length === 0,
+    'todos los potreros de la planilla están en el plano',
+    sinDibujo.length ? sinDibujo.join(', ') : dibujados.length + ' dibujos');
+}
+
 function revisarColoresDeCliente() {
   const js = fs.readFileSync('app/app.js', 'utf8');
   const css = fs.readFileSync('app/estilos.css', 'utf8');
@@ -71,6 +89,14 @@ async function principal() {
   const activacion = await (await fetch(BASE + '/_activacion')).json();
   const { catalogos } = await (await fetch(
     BASE + '/api?accion=catalogos&token=' + activacion.token)).json();
+  // Con los datos de ejemplo los potreros son inventados y no coinciden con
+  // el plano del campo: esta vuelta se salta.
+  if (fs.existsSync('apps-script/Semilla.js') && process.env.SEMILLA !== 'ejemplo') {
+    revisarNombresDelPlano(catalogos.potreros);
+  } else {
+    console.log('  · los nombres del plano se revisan con los datos del campo');
+  }
+
   const CAT = catalogos.categorias[0];
   const D1 = catalogos.duenos[0];
   const D2 = catalogos.duenos[1];
