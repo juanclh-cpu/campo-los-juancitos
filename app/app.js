@@ -10,7 +10,7 @@
 
 /* Subir esto y VERSION en sw.js juntos en cada cambio. Se ve abajo de la
    pantalla principal, para saber de un vistazo qué versión tiene el teléfono. */
-var VERSION = 'v18';
+var VERSION = 'v19';
 
 var ENTRADA_CAMPO = 'Entrada al campo';
 var SALIDA_CAMPO = 'Salida del campo';
@@ -615,7 +615,7 @@ PANTALLAS.inicio = function () {
 
   // Repetir el último movimiento: el traslado de rutina en dos toques.
   var um = PREFS.ultimoMovimiento;
-  if (um) {
+  if (um && um.categoria && um.dueno) {
     cuerpo.push(boton('🔁 Repetir: ' + um.cabezas + ' ' +
       pluralizar(um.categoria, um.cabezas) + ' ' + um.dueno + ' ' +
       um.potrero_origen + ' → ' + um.potrero_destino,
@@ -919,8 +919,24 @@ PANTALLAS.form = function (datos) {
       cuerpo.push(el('p', 'vacio-aviso', paso.vacio ||
         'Acá no hay hacienda anotada. Contá el potrero primero.'));
     }
-    lotes.forEach(function (l) {
-      var b = boton('', function () {
+
+    var mismoLote = function (a, b) {
+      return a.categoria === b.categoria && a.dueno === b.dueno &&
+        a.potrero === b.potrero;
+    };
+    // Si volvió atrás y cambió de potrero, lo que había marcado ya no vale.
+    var elegidos = (valores._lotes || []).filter(function (m) {
+      return lotes.some(function (l) { return mismoLote(l, m); });
+    });
+    valores._lotes = elegidos;
+    var esteEsta = function (l) {
+      return elegidos.some(function (m) { return mismoLote(l, m); });
+    };
+
+    function seguirConLotes(lista) {
+      valores._lotes = lista;
+      if (lista.length === 1) {
+        var l = lista[0];
         valores.categoria = l.categoria;
         valores.dueno = l.dueno;
         valores._tope = l.cabezas;
@@ -931,16 +947,48 @@ PANTALLAS.form = function (datos) {
           valores[paso.conPotrero] = l.potrero;
           recordarPotrero(l.potrero);
         }
-        ir('form', {def: def, valores: valores, paso: i + 1});
+      } else {
+        // Varios lotes juntos: van enteros, así que las cabezas ya están.
+        delete valores.categoria;
+        delete valores.dueno;
+        delete valores._tope;
+        valores.cabezas = lista.reduce(function (a, m) { return a + m.cabezas; }, 0);
+        valores[paso.campo] = lista.length + ' lotes';
+      }
+      ir('form', {def: def, valores: valores, paso: i + 1});
+    }
+
+    if (paso.varios && lotes.length > 1) {
+      cuerpo.push(boton('TODA LA HACIENDA DEL POTRERO', function () {
+        seguirConLotes(lotes.slice());
+      }, 'ancho'));
+    }
+
+    lotes.forEach(function (l) {
+      var b = boton('', function () {
+        if (!paso.varios) return seguirConLotes([l]);
+        // Con varios, cada toque marca o desmarca, y abajo está el SEGUIR.
+        valores._lotes = esteEsta(l)
+          ? elegidos.filter(function (m) { return !mismoLote(l, m); })
+          : elegidos.concat([l]);
+        reemplazar('form', {def: def, valores: valores, paso: i});
       }, 'lote-boton');
       b.appendChild(el('span', null, l.categoria + ' · ' + l.dueno +
         (paso.conPotrero ? ' · ' + l.potrero : '')));
       b.appendChild(el('b', null, String(l.cabezas)));
-      if (valores.categoria === l.categoria && valores.dueno === l.dueno) {
-        b.className = 'lote-boton elegido';
-      }
+      var marcado = paso.varios
+        ? esteEsta(l)
+        : (valores.categoria === l.categoria && valores.dueno === l.dueno);
+      if (marcado) b.className = 'lote-boton elegido';
       cuerpo.push(b);
     });
+
+    if (paso.varios && elegidos.length) {
+      var cabezas = elegidos.reduce(function (a, m) { return a + m.cabezas; }, 0);
+      cuerpo.push(boton(elegidos.length === 1
+        ? 'SEGUIR' : 'SEGUIR con ' + elegidos.length + ' lotes (' + cabezas + ')',
+        function () { seguirConLotes(elegidos); }, 'ancho'));
+    }
     if (paso.aMano) {
       // Si lo que pesó o curó no está anotado (vino a la manga de otro lado,
       // el recuento está viejo), que pueda seguir igual, a mano.
@@ -1149,6 +1197,9 @@ function confirmacion(def, valores) {
 
   if (valores._falta) cuerpo.push(el('div', 'falta', valores._falta));
   cuerpo.push(el('div', 'frase', def.frase(valores)));
+  (def.detalle ? def.detalle(valores) : []).forEach(function (linea) {
+    cuerpo.push(el('p', 'renglon-detalle', linea));
+  });
   if (def.aviso) cuerpo.push(el('p', null, def.aviso(valores)));
 
   // Chips para volver a cualquier dato sin perder el resto.
@@ -1164,6 +1215,7 @@ function confirmacion(def, valores) {
     }));
   });
   cuerpo.push(chips);
+  cuerpo.push(el('p', 'pie', 'Si algo está mal, tocalo para cambiarlo.'));
 
   (def.inline || []).forEach(function (campo) {
     cuerpo.push(el('p', 'lote', campo.etiqueta));
@@ -1589,11 +1641,13 @@ function defRotar() {
       {campo: 'potrero_origen', tipo: 'potreroMapa',
         pregunta: '¿En qué potrero están?',
         chip: function (v) { return 'del ' + v; }},
-      {campo: '_lote', tipo: 'lote', pregunta: '¿Cuáles?',
+      {campo: '_lote', tipo: 'lote', pregunta: '¿Cuáles?', varios: true,
         lotes: function (v) { return lotesEnPotrero(v.potrero_origen); },
         vacio: 'En ese potrero no hay hacienda anotada. Si hay, contalo primero.',
         chip: function (v) { return v; }},
       {campo: 'cabezas', tipo: 'numero', pregunta: '¿Cuántas pasaron?',
+        // Con varios lotes van todas: no hay nada que preguntar.
+        si: function (v) { return (v._lotes || []).length < 2; },
         unidad: 'cabezas', tope: true,
         textoTope: function (t) { return 'Ahí hay ' + t + ', no más.'; },
         chip: function (v) { return v + ' cabezas'; }},
@@ -1603,32 +1657,50 @@ function defRotar() {
         pieMarcados: 'El potrero marcado es de donde salen.',
         chip: function (v) { return 'al ' + v; }}
     ],
-    inline: [{
-      campo: 'paso_por_manga', etiqueta: '¿Pasaron por la manga?',
-      opciones: [{texto: 'No', valor: false}, {texto: 'Sí', valor: true}],
-      defecto: false
-    }],
     advertencia: function (v) {
       var p = datosPotrero(v.potrero_destino);
       if (p && p.uso === 'Agrícola') return 'Ese potrero es de agricultura. ¿Seguro?';
       return '';
     },
     frase: function (v) {
-      return 'Pasan ' + cabezasEnPalabras(v) + ' de ' + v.dueno + ' del ' +
-        v.potrero_origen + ' al ' + v.potrero_destino +
-        (v.paso_por_manga ? ', por la manga' : '');
+      var lotes = v._lotes || [];
+      var que = lotes.length > 1
+        ? v.cabezas + ' cabezas en ' + lotes.length + ' lotes'
+        : cabezasEnPalabras(v) + ' de ' + v.dueno;
+      return 'Pasan ' + que + ' del ' + v.potrero_origen + ' al ' +
+        v.potrero_destino;
+    },
+    detalle: function (v) {
+      var lotes = v._lotes || [];
+      if (lotes.length < 2) return [];
+      return lotes.map(function (l) {
+        return '• ' + l.cabezas + ' ' + pluralizar(l.categoria, l.cabezas) +
+          ' de ' + l.dueno;
+      });
     },
     validar: function (v) {
       if (!v.potrero_origen) return 'Falta decir en qué potrero estaban.';
-      if (!v.categoria || !v.dueno) return 'Falta decir cuáles.';
+      if ((v._lotes || []).length < 2 && (!v.categoria || !v.dueno)) {
+        return 'Falta decir cuáles.';
+      }
       if (!v.cabezas) return 'Faltan las cabezas.';
       if (!v.potrero_destino) return 'Falta decir a dónde las llevaste.';
       return '';
     },
     registros: function (v) {
+      var lotes = v._lotes || [];
+      if (lotes.length > 1) {
+        // Un renglón por lote: la planilla lleva cada dueño por separado.
+        return lotes.map(function (l) {
+          return {categoria: l.categoria, dueno: l.dueno, cabezas: l.cabezas,
+            motivo: 'Rotación'};
+        });
+      }
       return [{motivo: 'Rotación'}];
     },
     alGuardar: function (v) {
+      // Un arreo de varios lotes no se repite de un toque: queda el anterior.
+      if ((v._lotes || []).length > 1) return;
       PREFS.ultimoMovimiento = {
         potrero_origen: v.potrero_origen, potrero_destino: v.potrero_destino,
         categoria: v.categoria, dueno: v.dueno, cabezas: v.cabezas,
@@ -2762,11 +2834,32 @@ async function cargarGeo() {
   if (GEO) return GEO;
   try {
     var r = await fetch('potreros-geo.json');
-    GEO = await r.json();
+    GEO = ponerDePie(await r.json());
   } catch (e) {
     GEO = null;
   }
   return GEO;
+}
+
+/**
+ * El plano del campo viene acostado (de este a oeste). En el celular, de pie
+ * entra mucho más grande, y los potreros del camino —los números bajos—
+ * quedan abajo, que es por donde se entra al campo.
+ */
+function ponerDePie(g) {
+  if (!g || g.dePie) return g;
+  var girar = function (q) { return [-q[1], q[0]]; };
+  (g.potreros || []).forEach(function (geo) {
+    geo.pts = (geo.pts || []).map(girar);
+  });
+  var c = String(g.viewBox).split(/\s+/).map(Number);
+  var x0 = c[0], y0 = c[1], ancho = c[2], alto = c[3];
+  g.viewBox = [-(y0 + alto), x0, alto, ancho].join(' ');
+  // Lo que antes quedaba al oeste ahora queda arriba, y así con los cuatro.
+  var l = g.linderos || {};
+  g.linderos = {norte: l.oeste, este: l.norte, sur: l.este, oeste: l.sur};
+  g.dePie = true;
+  return g;
 }
 
 /**
@@ -2983,6 +3076,8 @@ function dibujarMapa(d, ix, modo, alTocar) {
   }
 
   var NS = 'http://www.w3.org/2000/svg';
+  var medida = String(GEO.viewBox).split(/\s+/).map(Number);
+  caja.style.aspectRatio = medida[2] + ' / ' + medida[3];
   var svg = document.createElementNS(NS, 'svg');
   svg.setAttribute('viewBox', GEO.viewBox);
   svg.setAttribute('preserveAspectRatio', 'xMidYMid meet');

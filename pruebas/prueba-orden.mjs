@@ -1173,7 +1173,8 @@ titulo('34. La manga no es un potrero');
       categoria: campo.C1, dueno: campo.D1, cabezas: 40, motivo: 'Rotación' }
   ] });
   ok(ok2.resultados[0].estado === 'guardado',
-    'pero sí marcar que pasaron por la manga', ok2.resultados[0].mensaje);
+    'pero sí marcar que pasaron por la manga (la columna sigue estando)',
+    ok2.resultados[0].mensaje);
   const fila = campo.entorno.contexto.leerHoja_('Movimientos')
     .find(f => String(f.id) === 'm2');
   ok(fila && String(fila.paso_por_manga) === 'sí',

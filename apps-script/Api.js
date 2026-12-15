@@ -681,7 +681,7 @@ function estadoStockDe_(guardados, calculo) {
 function problemaDePotrero_(ctx, potrero, donde) {
   if (esInstalacion_(ctx, potrero)) {
     return 'La manga no es un potrero: la hacienda sigue siendo del potrero ' +
-      'de donde vino. Marcá "Pasaron por la manga".';
+      'de donde vino. Poné a qué potrero fueron.';
   }
   var p = ctx.potreros[potrero];
   if (!p) return 'El potrero ' + potrero + ' no está en la lista.';

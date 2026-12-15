@@ -243,6 +243,7 @@ async function principal() {
       'ofrece la hacienda que hay en el potrero, sin escribir nada',
       lotes.replace(/\n+/g, ' | ').slice(0, 90));
     await tocar(pagina, CAT_A + ' · ' + DUENO);
+    await tocar(pagina, 'SEGUIR', 'exacto');
     // El tope lo pone el lote: 40 de 30 no pasa.
     await teclear(pagina, '40');
     await tocar(pagina, 'LISTO', 'exacto');
@@ -534,6 +535,62 @@ async function principal() {
       BASE + '/api?accion=catalogos&token=' + activacion.token)).json();
     ok(duenosAhora.catalogos.duenos.indexOf('Pepe Naveira') >= 0,
       'y queda en la lista de la planilla');
+
+    console.log('\n12. Mover toda la hacienda de un potrero');
+    await pagina.evaluate(() => alInicio());
+    // Primero dejamos dos lotes distintos en P2, contándolos.
+    await tocar(pagina, 'Contar');
+    await tocar(pagina, P2, 'potrero');
+    await tocar(pagina, 'Falta un lote', 'exacto');
+    await tocar(pagina, CAT_B, 'exacto');
+    await tocar(pagina, DUENO, 'exacto');
+    await teclear(pagina, '7');
+    await tocar(pagina, 'LISTO', 'exacto');
+    await tocar(pagina, 'GUARDAR', 'exacto');
+    await volverAlInicio(pagina);
+    await pagina.evaluate(() => refrescarMapa());
+    await esperar(() => pagina.evaluate(
+      p => lotesEnPotrero(p).length === 2, P2), 'que P2 tenga dos lotes');
+
+    await tocar(pagina, 'Mover');
+    await tocar(pagina, 'Cambió de potrero');
+    await tocar(pagina, P2, 'potrero');
+    const dosLotes = await pagina.evaluate(() => document.body.innerText);
+    ok(/TODA LA HACIENDA DEL POTRERO/.test(dosLotes),
+      'con más de un lote ofrece llevarse todo de una',
+      dosLotes.replace(/\n+/g, ' | ').slice(0, 80));
+    await foto(pagina, '33-varios-lotes');
+    await tocar(pagina, 'TODA LA HACIENDA DEL POTRERO', 'exacto');
+    // No pregunta cuántas: van todas.
+    await tocar(pagina, P6, 'potrero');
+    const confirmaTodo = await pagina.evaluate(() => document.body.innerText);
+    ok(/Pasan 17 cabezas en 2 lotes/.test(confirmaTodo),
+      'y lo resume en un renglón', confirmaTodo.split('\n').find(l => /Pasan/.test(l)));
+    const enMinuscula = confirmaTodo.toLowerCase();
+    ok(enMinuscula.indexOf(CAT_A.toLowerCase()) >= 0 &&
+      enMinuscula.indexOf(CAT_B.toLowerCase()) >= 0,
+      'con el detalle de cada lote debajo',
+      confirmaTodo.split('\n').filter(l => /^•/.test(l)).join(' / '));
+    ok(!/manga/i.test(confirmaTodo),
+      'y sin la pregunta de la manga, que no hacía falta');
+    ok(/tocalo para cambiarlo/i.test(confirmaTodo),
+      'dice que se puede corregir lo que esté mal');
+    await foto(pagina, '34-confirmar-todo-el-potrero');
+    await tocar(pagina, 'GUARDAR', 'exacto');
+    await volverAlInicio(pagina);
+
+    const planilla3 = await (await fetch(BASE + '/_planilla')).json();
+    const encMov = planilla3['Movimientos'][0];
+    const arreo = filasDe(planilla3, 'Movimientos')
+      .map(f => Object.fromEntries(encMov.map((c, i) => [c, f[i]])))
+      .filter(m => m.potrero_origen === P2 && m.potrero_destino === P6);
+    ok(arreo.length === 2 && arreo[0].grupo_id &&
+      arreo[0].grupo_id === arreo[1].grupo_id,
+      'quedan dos movimientos, uno por lote, con el mismo grupo',
+      arreo.map(m => m.cabezas + ' ' + m.categoria).join(' / '));
+    ok(arreo.every(m => String(m.paso_por_manga) === 'no'),
+      'y la columna de la manga queda en "no"',
+      arreo.map(m => m.paso_por_manga).join(' / '));
 
   } finally {
     await navegador.close();

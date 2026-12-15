@@ -325,8 +325,12 @@ textarea, input[type="text"], input[type="date"] {
 
 .mapa-caja {
   position: relative;
-  width: 100%;
-  aspect-ratio: 1235 / 470;
+  /* El plano va de pie: alto el que entre en la pantalla, y el ancho sale
+     del plano mismo. Así se ve lo más grande posible. */
+  height: min(66vh, 900px);
+  max-width: 100%;
+  margin: 0 auto;
+  aspect-ratio: 470 / 1235;
   border: 3px solid var(--borde);
   border-radius: 14px;
   overflow: hidden;

@@ -361,6 +361,7 @@ async function principal() {
     await tocarPotrero(MEDIO.id);
     // La hacienda sale del stock del potrero: no hay que elegir dueño.
     await tocar(pagina, CAT + ' · ' + D1, 'incluye');
+    await tocar(pagina, 'SEGUIR', 'exacto');
     for (const d of ['5']) await tocar(pagina, d);
     await tocar(pagina, 'LISTO');
     await dormir(300);
