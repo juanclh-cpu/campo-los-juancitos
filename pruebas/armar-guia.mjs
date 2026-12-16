@@ -73,7 +73,8 @@ const html = `<!doctype html>
 <h1>La app del campo</h1>
 <p class="bajada">Para anotar la lluvia, la hacienda y las recorridas, y para ver el
 campo en el plano. Anda sin señal: lo que cargás se guarda en el teléfono y se manda
-solo cuando agarra.</p>
+solo cuando agarra. Esto mismo lo tenés adentro de la app, en <b>“¿Cómo se usa?”</b>,
+abajo de todo en la pantalla principal.</p>
 
 <div class="fila">
   <div class="col" style="flex:0 0 24mm"><img src="${foto('01-nombre')}"></div>
