@@ -598,6 +598,21 @@ async function principal() {
       'y la columna de la manga queda en "no"',
       arreo.map(m => m.paso_por_manga).join(' / '));
 
+    // ---------------------------------------------------------------- 13
+    console.log('\n13. La guía adentro de la app');
+    await tocar(pagina, '¿Cómo se usa?');
+    const ayuda = await pagina.evaluate(() => document.body.innerText);
+    ok(/Para qué es cada botón/.test(ayuda) && /Mover hacienda, paso a paso/
+      .test(ayuda) && /Si no hay señal/.test(ayuda),
+      'están los temas de la guía', ayuda.split('\n').filter(Boolean).length +
+      ' renglones');
+    ok(/TODA LA HACIENDA DEL POTRERO/.test(ayuda) && /por la manga/.test(ayuda),
+      'y lo nuevo: varios lotes y la manga');
+    await foto(pagina, '35-ayuda');
+    // De la guía se sale con la flecha: no es un formulario que guarde.
+    await tocar(pagina, '‹', 'exacto');
+    await volverAlInicio(pagina);
+
   } finally {
     await navegador.close();
     servidor.kill();

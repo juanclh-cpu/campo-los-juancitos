@@ -10,7 +10,7 @@
 
 /* Subir esto y VERSION en sw.js juntos en cada cambio. Se ve abajo de la
    pantalla principal, para saber de un vistazo qué versión tiene el teléfono. */
-var VERSION = 'v21';
+var VERSION = 'v22';
 
 var ENTRADA_CAMPO = 'Entrada al campo';
 var SALIDA_CAMPO = 'Salida del campo';
@@ -636,6 +636,7 @@ PANTALLAS.inicio = function () {
   cuerpo.push(boton('STOCK', function () { ir('stock'); }, 'ancho'));
   cuerpo.push(boton('Mis últimos registros', function () { ir('ultimos'); }, 'secundario'));
 
+  cuerpo.push(boton('¿Cómo se usa?', function () { ir('ayuda'); }, 'secundario'));
   cuerpo.push(boton('Carga: ' + (CFG.persona || 'sin nombre') + ' — cambiar',
     function () { ir('nombre', {}); }, 'secundario'));
   cuerpo.push(el('p', 'pie', 'Campo LJ ' + VERSION + ' · ' + fechaEnPalabras(hoyISO())));
@@ -2829,6 +2830,78 @@ PANTALLAS.problemas = function () {
     });
   });
   return marco('Registros con problema', cuerpo);
+};
+
+// ===========================================================================
+// 15b. ¿Cómo se usa?: la guía adentro de la app, para leer sin señal
+// ===========================================================================
+
+/**
+ * Lo mismo que dice la hoja impresa, en la pantalla y sin fotos: la pantalla
+ * de verdad la tiene enfrente mientras lee.
+ */
+var AYUDA = [
+  {titulo: 'Lo primero',
+    lineas: ['Tu nombre va en todo lo que cargues, para saber quién lo anotó. ' +
+      'No hay ninguna clave que recordar.',
+      'Si te lo preguntan, lo cambiás desde el botón de abajo de todo.']},
+  {titulo: 'Para qué es cada botón',
+    lineas: ['🌧️ Lluvia — los milímetros y el pluviómetro. Si ese día ya ' +
+      'cargaste ese pluviómetro, te avisa: no se suma dos veces.',
+      '🐄 Mover — cambió de potrero, entró al campo o se fue del campo.',
+      '🔢 Contar — tocás el potrero y te muestra lo que está anotado. ' +
+      'Confirmás o ponés lo que contaste. Lo que no tocás queda igual.',
+      '⚖️ Pesada — el potrero, cuáles pesaste, cuántas y los kilos. La cuenta ' +
+      'la hace sola y podés sacarle foto al ticket.',
+      '🩺 Manejo — nacimiento, muerte, enfermo, tratamiento, vacunación, ' +
+      'capada, inseminación, tacto o servicio.',
+      '👁️ Recorrida — cómo está el agua, el alambre y el pasto. Ya vienen en ' +
+      '“Bien”: si está todo bien, es un toque.']},
+  {titulo: 'Mover hacienda, paso a paso',
+    lineas: ['1. Tocás en el plano el potrero donde están.',
+      '2. Te muestra lo que hay adentro. Tocás un lote, o varios, o TODA LA ' +
+      'HACIENDA DEL POTRERO.',
+      '3. Si es un lote solo te pregunta cuántas, con el botón TODAS. Si ' +
+      'elegiste varios, van todas y no pregunta nada.',
+      '4. Tocás a qué potrero las llevaste. Si pasaron por la manga, marcalo ' +
+      'ahí abajo antes de elegir.',
+      'Al final te lo dice en castellano y guardás. Si algo está mal, tocá ese ' +
+      'dato y lo cambiás, sin rehacer todo.']},
+  {titulo: 'El mapa',
+    lineas: ['El plano del campo entero, de pie: los potreros del camino quedan ' +
+      'abajo, como cuando entrás. Con dos dedos se agranda.',
+      'Tocá un potrero y te muestra lo que tiene, hace cuánto está ocupado o ' +
+      'descansando, la última recorrida y el último manejo.',
+      'Descanso: rojo recién salió, amarillo descansando, verde listo, azul con ' +
+      'hacienda. Carga muestra si está muy cargado y Clientes lo pinta según de ' +
+      'quién es la hacienda.',
+      'Los rayados grises son de agricultura: ahí no se mete hacienda.']},
+  {titulo: 'Si no hay señal',
+    lineas: ['Cargá igual. Arriba va a decir “1 registro esperando señal”.',
+      'Cuando pases por un lugar con señal se manda solo. No cargues de nuevo: ' +
+      'no se pierde y no se duplica.',
+      'El mapa también se ve, con los datos de la última vez.']},
+  {titulo: 'Si te equivocaste',
+    lineas: ['“Mis últimos registros” te muestra lo de las últimas 24 horas.',
+      'Corregir borra el anterior y te abre uno nuevo con los datos puestos. ' +
+      'Borrar lo saca.']},
+  {titulo: 'La fecha',
+    lineas: ['Siempre arranca en hoy. Si estás cargando algo de ayer, tocá el ' +
+      'botón de la fecha arriba de todo y elegí Ayer. También podés elegir ' +
+      'otro día.']}
+];
+
+PANTALLAS.ayuda = function () {
+  var cuerpo = [];
+  AYUDA.forEach(function (tema) {
+    var caja = el('div', 'tema-ayuda');
+    caja.appendChild(el('h3', null, tema.titulo));
+    tema.lineas.forEach(function (t) { caja.appendChild(el('p', null, t)); });
+    cuerpo.push(caja);
+  });
+  cuerpo.push(el('p', 'pie', 'Si algo no anda o no estás seguro, no lo cargues ' +
+    'dos veces: avisale a Juan Cruz.'));
+  return marco('¿Cómo se usa?', cuerpo);
 };
 
 // ===========================================================================

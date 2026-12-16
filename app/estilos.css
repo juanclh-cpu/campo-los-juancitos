@@ -456,3 +456,23 @@ button.pegado-abajo {
   bottom: 10px;
   box-shadow: 0 4px 16px rgba(0, 0, 0, 0.28);
 }
+
+/* La guía adentro de la app: títulos grandes y renglones separados, para
+   leerla con el celular en una mano. */
+.tema-ayuda {
+  border: 2px solid var(--borde);
+  border-radius: 14px;
+  padding: 12px 14px;
+  margin-bottom: 12px;
+}
+.tema-ayuda h3 {
+  font-size: 23px;
+  margin: 0 0 8px;
+  color: var(--verde);
+}
+.tema-ayuda p {
+  font-size: 19px;
+  line-height: 1.4;
+  margin: 0 0 8px;
+}
+.tema-ayuda p:last-child { margin-bottom: 0; }
